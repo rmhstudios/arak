@@ -12,7 +12,8 @@ unset STEAM_USERNAME STEAM_PASSWORD STEAM_SHARED_SECRET
 here=$(cd "$(dirname "$0")" && pwd)
 game=1289310 # Helltaker: free, 350 MB, Direct3D 11
 key=steam:$game
-steam="$ARAK_HOME/bottles/Main/prefix/drive_c/Program Files (x86)/Steam"
+prefix="$ARAK_HOME/bottles/Main/prefix"
+steam="$prefix/drive_c/Program Files (x86)/Steam"
 hand=$PRIVATE/../hand
 # The sign-in has to outlive each command here, so the keychain is needed.
 unset ARAK_NO_KEYCHAIN
@@ -44,7 +45,20 @@ look() { # look name: a picture and the windows
   local at
   at=$(date +%H%M%S)-$1
   screencapture -x -t jpg "$PRIVATE/$at.jpg"
-  "$hand" windows > "$PRIVATE/$at.windows.txt" 2>&1
+  { "$hand" windows; "$hand" read; } > "$PRIVATE/$at.screen.txt" 2>&1
+}
+processes() { # processes name: what the system keeps about each of ours
+  ps -axww -E -o pid=,ppid=,command= > "$PRIVATE/$1.ps.txt"
+  python3 - > "$PRIVATE/$1.raw.txt" <<'PY'
+import ctypes, subprocess
+c = ctypes.CDLL(None)
+for pid in map(int, subprocess.check_output(["ps", "-axo", "pid="]).split()):
+    name = (ctypes.c_int * 3)(1, 49, pid)
+    size = ctypes.c_size_t(1 << 20)
+    raw = ctypes.create_string_buffer(size.value)
+    if c.sysctl(name, 3, raw, ctypes.byref(size), None, 0) == 0 and b"WINE" in raw.raw[:size.value]:
+        print(pid, raw.raw[:min(size.value, 6000)])
+PY
 }
 shows() { "$hand" windows 2> /dev/null | grep -qi -- "$1"; }
 configure() { # configure file python-statement about c
@@ -62,17 +76,27 @@ stop() { # stop pid: Arak ends the whole bottle on Ctrl-C
   sleep 2
   kill "$1" 2> /dev/null
 }
-play() { # play name: plays for a minute and a half and looks at it
-  arak play "$key" > "$PRIVATE/$1.txt" 2>&1 & local app=$!
-  for i in $(seq 9); do
+play() { # play name tries: plays and looks at it every ten seconds
+  arak play "$key" > "$PRIVATE/$1.txt" 2>&1 & local app=$! seen=1 i
+  for i in $(seq "$2"); do
     sleep 10
     look "$1-$i"
-    [ "$i" -ge 3 ] && "$hand" key 36
+    [ "$i" = 2 ] && processes "$1"
     kill -0 "$app" 2> /dev/null || break
+    # Past the first screens, and then enough to look at.
+    if shows helltaker; then
+      seen=$((seen + 1))
+      "$hand" key 36
+      [ $seen -gt 8 ] && break
+    fi
   done
-  kill -0 "$app" 2> /dev/null && shows helltaker
+  processes "$1-end"
+  kill -0 "$app" 2> /dev/null && grep -q Playing "$PRIVATE/$1.txt" && shows helltaker
   local ok=$?
   stop "$app"
+  mkdir -p "$PRIVATE/$1"
+  find "$prefix/drive_c/users" -name "Player*.log" -exec cp {} "$PRIVATE/$1/" \;
+  cp "$prefix"/drive_c/arak/logs/* "$PRIVATE/$1/" 2> /dev/null
   return $ok
 }
 
@@ -99,46 +123,54 @@ arak install "$game" > "$PRIVATE/install.txt" 2>&1
 result "add and install a free game" $?
 
 configure settings.json "c.setdefault('games', {}).setdefault('$key', {})['withoutSteam'] = True"
-play direct
+play direct 9
 result "play it without the Steam client" $?
 
 # The Windows client. Its interface hangs with fast sync, see Arak's notes.
 configure settings.json "c['games']['$key']['withoutSteam'] = False"
 configure bottles/Main/bottle.json "c['sync'] = 'none'"
 arak component install steam > "$PRIVATE/steam-install.txt" 2>&1
-arak steam > "$PRIVATE/steam-update.txt" 2>&1 & app=$!
+arak steam > "$PRIVATE/steam-window.txt" 2>&1 & app=$!
 ok=1
 for i in $(seq 50); do
-  sleep 30
+  sleep 20
   look "update-$i"
+  [ "$i" = 3 ] && processes update
+  # macOS asks on behalf of whatever started all this. Steam does not need it.
+  "$hand" tap "don't allow" || "$hand" tap "don’t allow"
   if shows "sign in to steam"; then ok=0; break; fi
-  kill -0 $app 2> /dev/null || { arak steam >> "$PRIVATE/steam-update.txt" 2>&1 & app=$!; }
+  kill -0 $app 2> /dev/null || break
 done
-result "update the Windows client to its sign-in window" $ok
-sleep 10
-look update-done
-stop $app
+result "update the Windows client to its sign-in window, in one go" $ok
+kill -0 $app 2> /dev/null || { arak steam > "$PRIVATE/steam-window-2.txt" 2>&1 & app=$!; sleep 90; }
 
-arak run "$steam/steam.exe" -login "$username" "$password" > "$PRIVATE/steam-login.txt" 2>&1 & app=$!
 signed_in() { grep -q '"RememberPassword"[[:space:]]*"1"' "$steam/config/loginusers.vdf" 2> /dev/null; }
+sleep 5
+"$hand" tap "don't allow" || "$hand" tap "don’t allow"
+sleep 2
+"$hand" tap "account name" 30 && printf '%s\n' "$username" | "$hand" type
+"$hand" tap "password" 30 && printf '%s\n' "$password" | "$hand" type
+look login-filled
+"$hand" key 36
 ok=1
-for i in $(seq 24); do
-  sleep 10
+for i in $(seq 15); do
+  sleep 8
   look "login-$i"
-  if [ $((i % 6)) = 3 ]; then
-    "$hand" type "$(new_code)"
-    sleep 3
+  if signed_in; then ok=0; break; fi
+  "$hand" tap "enter a code" && sleep 3 && look "login-$i-ask"
+  if [ $((i % 4)) = 1 ]; then
+    new_code | "$hand" type
+    sleep 5
     look "login-$i-code"
   fi
-  if signed_in; then ok=0; break; fi
 done
 result "sign in to the Windows client" $ok
-sleep 20
+sleep 30
 look login-done
 stop $app
 configure bottles/Main/bottle.json "c['sync'] = 'msync'"
 if [ $ok = 0 ]; then
-  play steam
+  play steam 24
   result "play it through the Steam client" $?
 fi
 

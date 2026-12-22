@@ -368,7 +368,7 @@ fn send_signal(pid: i32, signal: i32) {
 #[derive(Clone, Debug)]
 pub struct Process {
     pub pid: i32,
-    /// Command line, and on macOS the environment after it.
+    /// The command line, then every variable with a zero in front.
     text: String,
 }
 
@@ -397,9 +397,20 @@ const PLUMBING: [&str; 14] = [
 ];
 
 impl Process {
+    fn command(&self) -> &str {
+        self.text.split('\0').next().unwrap_or_default().trim_end()
+    }
+
+    fn variable(&self, name: &str) -> Option<&str> {
+        self.text
+            .split('\0')
+            .skip(1)
+            .find_map(|v| v.strip_prefix(name)?.strip_prefix('='))
+    }
+
     /// The program's file name, lowercase.
     pub fn name(&self) -> String {
-        let line = self.text.to_lowercase();
+        let line = self.command().to_lowercase();
         // `C:\Games\My Game\play.exe -x` or `/…/bin/wine /…/play.exe`: the
         // first word ending in .exe, else the first word's file name.
         let end = line.find(".exe").map(|i| i + 4);
@@ -416,7 +427,7 @@ impl Process {
 
     /// Whether its command line starts in `folder` (lowercase).
     pub fn is_from(&self, folder: &str) -> bool {
-        let line = self.text.to_lowercase();
+        let line = self.command().to_lowercase();
         // Mac paths may follow Wine's own: `/…/bin/wine /…/play.exe`.
         let end = line.find(".exe").unwrap_or(line.len().min(1024));
         line.get(..end).is_some_and(|l| l.contains(folder))
@@ -424,18 +435,18 @@ impl Process {
 
     fn is_plumbing(&self) -> bool {
         let name = self.name();
-        PLUMBING.contains(&name.as_str()) || self.text.contains("/bin/wineserver")
+        PLUMBING.contains(&name.as_str()) || self.command().contains("/bin/wineserver")
     }
 }
 
 impl Processes {
     /// Finds a bottle's processes by the `WINEPREFIX` they were started with.
     pub fn scan(prefix: &Path) -> Self {
-        let mark = format!("WINEPREFIX={}", prefix.display());
+        let prefix = prefix.to_string_lossy();
         let me = std::process::id() as i32;
         let list = snapshot()
             .into_iter()
-            .filter(|p| p.pid != me && has_entry(&p.text, &mark))
+            .filter(|p| p.pid != me && p.variable("WINEPREFIX") == Some(&*prefix))
             .collect();
         Self { list }
     }
@@ -462,9 +473,10 @@ impl Processes {
 
     /// The settings the bottle's server runs with, when there is one.
     fn server_environment(&self) -> Option<Env> {
-        let server = self.list.iter().find(|p| p.text.contains("wineserver"))?;
-        // Values hold spaces, so read only the variables that matter and end
-        // each at the next ` NAME=`.
+        let server = self
+            .list
+            .iter()
+            .find(|p| p.command().contains("wineserver"))?;
         let mut env = Env::new();
         for key in [
             "WINEMSYNC",
@@ -472,8 +484,8 @@ impl Processes {
             "WINEDLLPATH_PREPEND",
             "CX_D3DMETALPATH",
         ] {
-            if let Some(value) = value_of(&server.text, key) {
-                env.insert(key.to_owned(), value);
+            if let Some(value) = server.variable(key) {
+                env.insert(key.to_owned(), value.to_owned());
             }
         }
         // Arak always sets these: without them the text was not readable.
@@ -489,60 +501,71 @@ fn differs(live: &Env, wanted: &Env) -> bool {
             .any(|k| live.get(*k) != wanted.get(*k))
 }
 
-fn has_entry(text: &str, entry: &str) -> bool {
-    text.match_indices(entry).any(|(i, _)| {
-        (i == 0 || text[..i].ends_with([' ', '\0']))
-            && matches!(
-                text[i + entry.len()..].chars().next(),
-                None | Some(' ' | '\0')
-            )
-    })
-}
-
-fn value_of(text: &str, key: &str) -> Option<String> {
-    let mark = format!("{key}=");
-    let start = text
-        .match_indices(&mark)
-        .find(|(i, _)| *i > 0 && text[..*i].ends_with([' ', '\0']))?
-        .0
-        + mark.len();
-    let rest = &text[start..];
-    if let Some(end) = rest.find('\0') {
-        return Some(rest[..end].to_owned());
-    }
-    // End before the next word that looks like `NAME=`.
-    let mut end = rest.len();
-    for (i, _) in rest.match_indices(' ') {
-        let word = rest[i + 1..].split(' ').next().unwrap_or_default();
-        if let Some((name, _)) = word.split_once('=')
-            && !name.is_empty()
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        {
-            end = i;
-            break;
-        }
-    }
-    Some(rest[..end].to_owned())
-}
-
-/// Every process with its command line and environment as one string.
-#[cfg(target_os = "macos")]
-fn snapshot() -> Vec<Process> {
-    let Ok(out) = std::process::Command::new("/bin/ps")
-        .args(["-axww", "-E", "-o", "pid=,command="])
-        .env("LC_ALL", "en_US.UTF-8")
-        .output()
-    else {
-        return Vec::new();
+/// The arguments and environment in what macOS keeps for a process: a count,
+/// the program's path, then strings with a zero after each.
+///
+/// Wine drops its own name from the arguments and moves the rest up, which
+/// leaves a gap in front of the environment. `ps` takes that for the end, so
+/// it shows no environment for anything Wine starts.
+#[cfg(any(target_os = "macos", test))]
+fn process_strings(raw: &[u8]) -> Option<String> {
+    let mut strings = raw
+        .get(4..)?
+        .split(|b| *b == 0)
+        .filter(|s| !s.is_empty())
+        .map(String::from_utf8_lossy)
+        .skip(1)
+        .peekable();
+    let is_variable = |s: &str| {
+        s.split_once('=').is_some_and(|(name, _)| {
+            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
     };
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|line| {
-            let (pid, text) = line.trim_start().split_once(' ')?;
-            Some(Process {
-                pid: pid.parse().ok()?,
-                text: text.trim_start().to_owned(),
-            })
+    let mut text = strings.next()?.into_owned();
+    while let Some(argument) = strings.next_if(|s| !is_variable(s)) {
+        text.push(' ');
+        text.push_str(&argument);
+    }
+    text.push(' ');
+    for variable in strings {
+        text.push('\0');
+        text.push_str(&variable);
+    }
+    Some(text)
+}
+
+/// Every process of this user with its command line and environment as one
+/// string.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn snapshot() -> Vec<Process> {
+    let mut pids = vec![0_i32; 16 << 10];
+    let size = i32::try_from(std::mem::size_of_val(pids.as_slice())).unwrap_or(i32::MAX);
+    // SAFETY: the size is that of the buffer, in bytes.
+    let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), size) };
+    pids.truncate(usize::try_from(count).unwrap_or(0));
+    // The most a command line and environment may take together.
+    let mut raw = vec![0_u8; 1 << 20];
+    pids.into_iter()
+        .filter(|pid| *pid > 0)
+        .filter_map(|pid| {
+            let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+            let mut len = raw.len();
+            // SAFETY: `name` has three entries and `len` is the size of `raw`,
+            // which the system updates to what it wrote. It refuses processes
+            // of other users.
+            let result = unsafe {
+                libc::sysctl(
+                    name.as_mut_ptr(),
+                    3,
+                    raw.as_mut_ptr().cast(),
+                    &raw mut len,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            let text = process_strings(raw.get(..len).filter(|_| result == 0)?)?;
+            Some(Process { pid, text })
         })
         .collect()
 }
@@ -893,6 +916,47 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn process_strings_with_and_without_a_gap() {
+        // As Wine leaves it: its own name gone, zeros where the end was.
+        let moved = b"\x02\0\0\0/e/bin/wine\0\0\0C:\\Program Files (x86)\\Steam\\steam.exe\0-x\0\0\0\0\0\0HOME=/x\0WINEPREFIX=/h/my prefix\0";
+        let process = Process {
+            pid: 5,
+            text: process_strings(moved).unwrap(),
+        };
+        assert_eq!(process.name(), "steam.exe");
+        assert_eq!(process.variable("WINEPREFIX"), Some("/h/my prefix"));
+        let plain = process_strings(b"\x01\0\0\0/e/wineserver\0/e/wineserver\0A=1\0").unwrap();
+        assert_eq!(plain, "/e/wineserver \0A=1");
+        assert!(process_strings(b"\0\0").is_none());
+    }
+
+    /// Starts itself: macOS hides the environment of its own programs.
+    #[test]
+    fn sees_running_processes() {
+        const NAME: &str = "wine::tests::sees_running_processes";
+        let prefix = Path::new("/arak test/prefix");
+        if std::env::var_os("WINEPREFIX").is_some_and(|p| p == prefix) {
+            std::thread::sleep(Duration::from_secs(20));
+            return;
+        }
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME])
+            .env("WINEPREFIX", prefix)
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let found = (0..100).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            Processes::scan(prefix).list.into_iter().next()
+        });
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let found = found.expect("the child is not in the list");
+        assert_eq!(found.pid, i32::try_from(child.id()).unwrap());
+        assert!(found.command().ends_with(&format!(" --exact {NAME}")));
+    }
+
+    #[test]
     fn redacts_steam_logins() {
         let line = |a: &[&str]| redact(&a.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>());
         assert_eq!(
@@ -958,29 +1022,26 @@ fi"#,
 
     #[test]
     fn process_text() {
-        let ps = |text: &str| Process {
+        let ps = |command: &str, env: &str| Process {
             pid: 5,
-            text: text.into(),
+            text: format!("{command} \0{}", env.replace(';', "\0")),
         };
         let all = Processes {
             list: vec![
                 ps(
-                    "/e/bin/wineserver A=1 WINEMSYNC=0 WINEESYNC=1 WINEDLLPATH_PREPEND=/a b/c:/d HOME=/x WINEPREFIX=/h/prefix",
+                    "/e/bin/wineserver",
+                    "A=x.exe;WINEMSYNC=0;WINEESYNC=1;WINEDLLPATH_PREPEND=/a b/c:/d;WINEPREFIX=/h/prefix",
                 ),
-                ps(r"C:\windows\system32\services.exe WINEPREFIX=/h/prefix"),
-                ps(r"C:\Games\My Game\Play.exe -x WINEPREFIX=/h/prefix Z=1"),
+                ps(r"C:\windows\system32\services.exe", "WINEPREFIX=/h/prefix"),
+                ps(r"C:\Games\My Game\Play.exe -x", "WINEPREFIX=/h/prefix;Z=1"),
             ],
         };
         let env = all.server_environment().unwrap();
         assert_eq!(env["WINEDLLPATH_PREPEND"], "/a b/c:/d");
         assert_eq!(Sync::of(&env), Sync::Esync);
         assert_eq!(all.programs().len(), 1);
-        assert!(all.has_program("play.exe"));
-        assert!(has_entry(&all.list[2].text, "WINEPREFIX=/h/prefix"));
-        assert!(!has_entry(
-            "a WINEPREFIX=/h/prefix2",
-            "WINEPREFIX=/h/prefix"
-        ));
+        assert!(all.has_program("play.exe") && all.has_program("wineserver"));
+        assert!(all.list[2].is_from(r"c:\games\my game"));
     }
 
     #[test]
