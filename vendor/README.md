@@ -1,0 +1,13 @@
+# Vendored crates
+
+`stearmh-steam`, `stearmh-proto`, `stearmh-vdf` and `stearmh-library` come from
+[rmhstudios/steam](https://github.com/rmhstudios/steam) (STEArMh), commit
+`f784e7110f3ab7a5b26ebdf74c670ee167e8a4828e732edf086739f333881da3`, under
+MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`).
+
+They are copied rather than referenced because that repository uses SHA-256
+object IDs, which Cargo's git dependencies cannot fetch yet. Once Cargo can,
+replace these folders with a git dependency.
+
+Changes from upstream: the device name shown in Steam's "authorised devices"
+list says Arak, and `Cargo.toml` metadata is spelled out instead of inherited.

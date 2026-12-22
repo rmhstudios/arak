@@ -1,0 +1,136 @@
+{
+  "id": "x64-crossover26.3-r35",
+  "displayName": "Wine 11.0 (CrossOver 26.3) r35",
+  "arch": "x86_64",
+  "minMacOS": "14.0",
+  "requires": [
+    "rosetta2"
+  ],
+  "baseEnv": {
+    "DYLD_FALLBACK_FRAMEWORK_PATH": "${frameworks}",
+    "DYLD_FALLBACK_LIBRARY_PATH": "${frameworks}:${frameworks}/GStreamer.framework/Versions/1.0/lib",
+    "GST_PLUGIN_PATH": "${frameworks}/GStreamer.framework/Versions/1.0/lib/gstreamer-1.0",
+    "WINEDEBUG": "fixme-all",
+    "DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN": "1"
+  },
+  "rendererAppDefaults": {
+    "d3dmetal": {
+      "steamwebhelper.exe": {
+        "CommandLineAppend": "--in-process-gpu"
+      }
+    },
+    "dxmt": {
+      "steamwebhelper.exe": {
+        "CommandLineAppend": "--in-process-gpu"
+      }
+    }
+  },
+  "direct3D9": "wined3d",
+  "components": {
+    "d3dmetal-tsshim": {
+      "kind": "renderer",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/d3dmetal-tsshim-20261014/d3dmetal-tsshim-20261014.tar.xz",
+      "sha256": "5906fd46813e0cbe5e59909f77fd86344768ea8c07babe60cf4d8bbad1d0d00a",
+      "size": 50532,
+      "license": "MIT",
+      "version": "20261014",
+      "order": 1,
+      "extract": {
+        "into": "renderers/d3dmetal-tsshim/wine",
+        "subpath": "renderers/d3dmetal-tsshim/wine"
+      }
+    },
+    "dxmt": {
+      "kind": "renderer",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/dxmt-highball-20260930T161516Z-a444716/dxmt-highball-20260930T161516Z-a444716.tar.gz",
+      "sha256": "96feaf5d98d3c6cdc3edea9503e2891d435df8d5bfdf7d3f6998a56ec62bbd58",
+      "size": 18923969,
+      "license": "MIT (Highball branch of DXMT: SwapDeviceContextState, cross-process opt-in)",
+      "extract": {
+        "into": "renderers/dxmt/wine",
+        "subpath": "highball"
+      }
+    },
+    "moltenvk": {
+      "kind": "runtime",
+      "url": "https://github.com/gauthierpiarrette/highball/releases/download/engine-components/moltenvk-1.4.2-shadow-import-1-linear-fallback-1-shadow-readback-1-device-memory-cap-1-cache-drawid-present-1-lenient-interfaces-1-x86_64.tar.gz",
+      "sha256": "662d7c064ad51bbb20b96b3f13415462cfa89a2deb8a57cf651d068bbfbcdf69",
+      "size": 1736604,
+      "license": "Apache-2.0",
+      "version": "1.4.2+shadow-import-1+linear-fallback-1+shadow-readback-1+device-memory-cap-1+cache-drawid-present-1+lenient-interfaces-1",
+      "order": 1,
+      "extract": {
+        "into": "frameworks/libMoltenVK.dylib",
+        "subpath": "libMoltenVK.dylib"
+      }
+    },
+    "runtime": {
+      "kind": "frameworks",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/inputs-sikarugir-v1.0/Template-1.0.11.tar.xz",
+      "sha256": "9fa15479e7ff6abd99c1d07be285fb95f41fc6991586502427152b1f7d6ccb8a",
+      "size": 84533420,
+      "license": "mixed (LGPL-2.1 GStreamer, Apache-2.0 MoltenVK, LGPL gnutls, ...)",
+      "extract": {
+        "into": "frameworks",
+        "subpath": "Template-1.0.11.app/Contents/Frameworks"
+      }
+    },
+    "wine": {
+      "kind": "engine",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/engine-wine-11.0-20261114T185735Z-fiber-mirror-switch/engine-wine-11.0-20261114T185735Z-fiber-mirror-switch.tar.gz",
+      "sha256": "ee1609f037b77d9a1896f3444c7d939ce91f39c81ffa729fdf4d6bdddb34af89",
+      "size": 335457194,
+      "license": "LGPL-2.1+",
+      "version": "wine-11.0 (CrossOver 26.3 tree) Highball build 2026-11-14, patches through 0031, 32-bit DLLs with SSE2 maths, no Homebrew paths",
+      "extract": {
+        "into": "engine",
+        "subpath": "engine"
+      }
+    },
+    "winetricks": {
+      "kind": "tool",
+      "url": "https://raw.githubusercontent.com/Winetricks/winetricks/5a59ea07513b24093bd90fad943ecf9543cf05bc/src/winetricks",
+      "sha256": "f35c29737ca08a583569e6a3752d52fbe23333c5acfad5f16c4177d25eaf3f4b",
+      "license": "LGPL-2.1"
+    },
+    "nvapi-stub": {
+      "kind": "runtime",
+      "url": "https://github.com/gauthierpiarrette/highball/releases/download/engine-components/nvapi-stub-2-i386.tar.gz",
+      "sha256": "cbda8aeee87e84ecf98c06759d2123b073dc99a7aa1c639480fade33383d18a2",
+      "size": 1759,
+      "license": "MIT (Highball)",
+      "version": "2",
+      "order": 1,
+      "extract": {
+        "into": "engine/lib/wine/i386-windows/nvapi.dll",
+        "subpath": "nvapi.dll"
+      },
+      "refreshesPrefix": true
+    },
+    "audiobuf": {
+      "kind": "runtime",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/audiobuf-20261103/audiobuf-20261103.tar.xz",
+      "sha256": "617b8feb3651227c9c27419e4dc58835e8ca471ef7ce3b13b0ddaea7c067454f",
+      "size": 8124,
+      "license": "MIT (Highball's own, source spike/audiobuf/audiobuf.c)",
+      "version": "20261103",
+      "order": 1,
+      "extract": {
+        "subpath": "libhbaudiobuf.dylib",
+        "into": "frameworks/libhbaudiobuf.dylib"
+      }
+    },
+    "x87sidecar": {
+      "kind": "runtime",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/x87sidecar-v1.9.0-20261103T004206Z/x87sidecar-v1.9.0-20261103T004206Z.tar.xz",
+      "sha256": "12dd02f17f32e212b9cfa1d321922cf883cbcbf64155bea01c1342f93c5b64d8",
+      "size": 182212,
+      "license": "MIT (athei, github.com/athei/x87sidecar)",
+      "version": "1.9.0 (0b7c5e5)",
+      "extract": {
+        "into": "x87sidecar",
+        "subpath": "x87sidecar"
+      }
+    }
+  }
+}

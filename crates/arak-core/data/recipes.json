@@ -1,0 +1,2353 @@
+[
+ {
+  "id": "alice-madness-returns",
+  "kind": "game",
+  "title": "Alice: Madness Returns",
+  "requires": [
+   "steam"
+  ],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\AliceMadnessReturns.exe\\X11 Driver",
+    "name": "EmulateModeset",
+    "valueType": "REG_SZ",
+    "data": "y"
+   },
+   {
+    "type": "note",
+    "text": "Clicking in the game switched the resolution so only a quarter of the picture showed (highball-db#429, Apple M1, macOS 27.0.1). With EmulateModeset for AliceMadnessReturns.exe, Wine emulates the game's display mode changes instead of switching the Mac's display, and the reporter could play with the mouse again. It is the same setting as Emulate display mode changes on the game's page. Scoped to the game's executable; nothing else in the environment changes."
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "aperture-desk-job",
+  "kind": "game",
+  "title": "Aperture Desk Job",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "dxvk",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Free Valve title, Source 2, D3D11, steam appid 1902490. Needs a game controller for actual play (menu works with keyboard)."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Black screen with DXMT 0.80 (frames present at ~48 fps but nothing rendered; -sw windowed does not help)",
+    "fix": "use dxvk (correct) or d3dmetal (fast but corrupted)"
+   },
+   {
+    "symptom": "Severe block-pattern texture corruption with D3DMetal 3.0 (menu and world visible, ~38-44 fps)",
+    "fix": "use dxvk"
+   }
+  ]
+ },
+ {
+  "id": "apollo-justice-ace-attorney-trilogy",
+  "kind": "game",
+  "title": "Apollo Justice: Ace Attorney Trilogy",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "steps": [
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\DllOverrides",
+    "name": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Apollo Justice Ace Attorney Trilogy\\12on7\\d3d12",
+    "valueType": "REG_SZ",
+    "data": ""
+   },
+   {
+    "type": "note",
+    "text": "The game ships Microsoft's Direct3D 12 runtime for Windows 7 in its 12on7 folder and loads it by full path. Wine hands it the builtin d3d12 under that name, D3DMetal's shim, and the game then calls exports only Microsoft's runtime has and crashes within 20 seconds, its crash reporter after it. The override above turns off that one copy by its full path, so the game falls back to the system d3d12, as it does with the folder renamed, without changing the game's files. Measured with a probe on Wine"
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "assassins-creed",
+  "kind": "game",
+  "title": "Assassin's Creed",
+  "requires": [
+   "steam"
+  ],
+  "engine": "x64-crossover26.3-r31",
+  "renderer": "dxvk",
+  "steps": [
+   {
+    "type": "environment",
+    "name": "HB_X87SIDECAR",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "Assassin's Creed is a 32-bit game whose x87 maths runs slowly under Rosetta: the title screen stuttered at about 7 fps. This asks for a Wine 11 engine, which ships athei's x87sidecar, turns the sidecar on for this game with HB_X87SIDECAR=1 and sets DXVK, since D3DMetal crashed on the way in. Measured by udance4ever on Wine 11 r30 with DXVK on an M1: snappy at about 40 fps (highball-db#901, 2026-11-06). Choose the controller in the game's settings at every start."
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "assetto-corsa",
+  "kind": "game",
+  "title": "Assetto Corsa",
+  "requires": [
+   "steam",
+   "dotnet48"
+  ],
+  "renderer": "d3dmetal",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Before first launch, install .NET Framework 4.8 from the bottle's Dependencies section (20 to 40 minutes; looks frozen for long stretches, let it finish). AC's launcher is a 32-bit .NET/WPF app and dies silently without it — this was the historical 'AC won't launch' failure."
+   },
+   {
+    "type": "note",
+    "text": "Use D3DMetal. Under DXMT the session loads and the engine runs (physics ticks, log fills) but nothing ever paints — black screen after clicking start. Verified on this engine 2026-08-28."
+   },
+   {
+    "type": "note",
+    "text": "The launcher's news panels can spin forever (embedded Chromium fetching old feeds). Cosmetic — Drive, Career and settings all work."
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\acs.exe\\DllOverrides",
+    "name": "dwrite",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\acs_x86.exe\\DllOverrides",
+    "name": "dwrite",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "note",
+    "text": "Custom Shaders Patch, if you install it through Content Manager, hooks the game through a dwrite.dll it drops next to acs.exe. Wine prefers its own dwrite unless told otherwise, so this setup lets the game's copy load first, for acs.exe only (nothing changes for a game without CSP, Wine's own dwrite is used as before). CSP then wants Windows fonts its config names, Segoe UI, Consolas and Orbitron among them, which an environment does not have and Highball cannot ship. Put them in the environment"
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Black screen when starting a session, menu/launcher fine",
+    "fix": "set the bottle renderer to d3dmetal and restart the bottle (Stop all processes first — a running Steam session keeps the old renderer)"
+   },
+   {
+    "symptom": "Launcher never appears / game won't start at all",
+    "fix": "install the dotnet48 dependency, then launch normally through Steam"
+   },
+   {
+    "symptom": "With Custom Shaders Patch installed, its apps (Pure, Pure Planner) never appear, or the session crashes at start (reported on an M1 Pro, Highball 0.10.4, highball#243)",
+    "fix": "The setup now sets dwrite to native,builtin for acs.exe. Add the fonts CSP names (Segoe UI, Consolas, Orbitron) to the environment's C:\\windows\\Fonts, then Stop All Windows Processes and start a session."
+   }
+  ]
+ },
+ {
+  "id": "bionic-commando-rearmed",
+  "kind": "game",
+  "title": "Bionic Commando Rearmed",
+  "requires": [
+   "steam",
+   "physx"
+  ],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "note",
+    "text": "The game loads NVIDIA's PhysX through its own loader and needs the PhysX System Software, which Windows players get from NVIDIA's drivers. Without it the game raises its own fatal error right after starting. With the PhysX component installed it runs (confirmed by the reporter of highball#375 and #428, 2026-10-26). Nothing else in the environment changes."
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "black-mesa",
+  "kind": "game",
+  "title": "Black Mesa",
+  "requires": [
+   "steam"
+  ],
+  "renderer": null,
+  "engine": "x64-crossover26.3-r27",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Asks for the Wine 11 engine r27 or newer. On the default engine a player on an M5 Pro got 5 to 10 fps on Wine's own Direct3D and a crash at the loading screen in every other mode. On the Wine 11 engine the same player plays it in Wine's own Direct3D, DXMT or Apple's DirectX 12 support, with some frame drops in heavy scenes (highball#385, 2026-10-25). DXVK crashes at the loading screen on both engines, so pick another mode if the environment is set to DXVK. Play passes -oldgameui, which the game "
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "bloody-spell",
+  "kind": "game",
+  "title": "Bloody Spell",
+  "requires": [
+   "steam",
+   "corefonts"
+  ],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\BloodySpell.exe\\DllOverrides",
+    "name": "mfplat",
+    "valueType": "REG_SZ",
+    "data": ""
+   },
+   {
+    "type": "note",
+    "text": "The game's videos (the opening one and the one after the difficulty selection) freeze it a few seconds in: Wine's media pipeline deadlocks on them, on every graphics mode. With Media Foundation's platform library disabled for BloodySpell.exe only, the game no longer hangs, the intro still plays, and it goes in game (confirmed by the reporter of highball-db#316 with the same override set by hand). Microsoft's core fonts come along because the title screen's text does not render without them. Noth"
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "contractville",
+  "kind": "game",
+  "title": "ContractVille",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "dxmt",
+  "engine": "x64-crossover26.3-r12",
+  "steps": [
+   {
+    "type": "note",
+    "text": "ContractVille runs on the Wine 11 engine and not on the Wine 10 one. On the default engine the game sits on its loading screen forever after the logos, with the game running and nothing loading (highball#202, reproduced on an M1 Pro). On the Wine 11 tree the same install loads, plays its intros and reaches the character creator. DXMT is the mode to use there: DXVK on Wine 11 gets through but draws the character preview black, and DXMT on the Wine 10 engine crashes at start on a shared texture. S"
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "counter-strike-2",
+  "kind": "game",
+  "title": "Counter-Strike 2",
+  "requires": [
+   "steam"
+  ],
+  "steps": [
+   {
+    "type": "dxvkconfig",
+    "exe": "csgo.exe",
+    "options": {
+     "dxvk.enableAsync": "False",
+     "d3d9.maxAvailableMemory": "2048",
+     "d3d9.customDeviceId": "73BF"
+    }
+   },
+   {
+    "type": "note",
+    "text": "CS2 itself needs no setup: Highball picks the graphics mode from the game's row (DXMT on macOS 15 and newer, DXVK below). This recipe's settings are for the legacy CS:GO branch (32-bit, D3D9, csgo.exe): async shader compile off (map-load freeze, issue #21), a 2 GB texture-memory report for the 32-bit process, and a real Radeon device id so Source picks the ATI shadow path."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Legacy CS:GO freezes at 'Initializing game data' during map load",
+    "fix": "the dxvkconfig settings in this recipe (async off for csgo.exe)"
+   }
+  ]
+ },
+ {
+  "id": "csgo-legacy",
+  "kind": "game",
+  "title": "Counter-Strike: Global Offensive (legacy)",
+  "requires": [
+   "steam"
+  ],
+  "engine": "x64-crossover26.3-r7",
+  "steps": [
+   {
+    "type": "copy",
+    "from": "engine/lib/wine/i386-windows/d3d9.dll",
+    "to": "Program Files (x86)/Steam/steamapps/common/csgo legacy/bin/d3d9.dll",
+    "asNative": true
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\csgo.exe\\DllOverrides",
+    "name": "d3d9",
+    "valueType": "REG_SZ",
+    "data": "n,b"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\csgo.exe\\Direct3D",
+    "name": "VideoPciVendorID",
+    "valueType": "REG_DWORD",
+    "data": "4318"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\csgo.exe\\Direct3D",
+    "name": "VideoPciDeviceID",
+    "valueType": "REG_DWORD",
+    "data": "7040"
+   },
+   {
+    "type": "note",
+    "text": "Needs engine x64-crossover26.3-r7 or later. The game gets the engine's own Direct3D 9 (wined3d, on OpenGL) as a d3d9.dll in its bin folder, loaded first for csgo.exe only, so this one game runs on wined3d while the environment and the Steam client keep their graphics mode. On DXVK's Direct3D 9 the map load on macOS 26 either loses the GPU device on Source's HDR pass or never finishes."
+   },
+   {
+    "type": "note",
+    "text": "The two registry values give csgo.exe alone an NVIDIA identity (GeForce GTX 1080, 0x10de:0x1b80). Source's shadow-map check passes on NVIDIA's depth-texture path, which wined3d supports, and fails on AMD's, which it does not. With an NVIDIA identity the game insists on NVIDIA's driver library, which r7's engine answers with a stub. Other programs in the bottle keep Highball's AMD identity."
+   },
+   {
+    "type": "note",
+    "text": "Legacy CS:GO is Valve's free standalone app 4465480; Highball launches it directly. The Metal HUD does not show on this game because OpenGL presents the frames, so use the game's own cl_showfps or net_graph for a frame rate."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "On the default (DXVK) graphics mode on macOS 26: the map load stops at 'Initializing game data' or the screen goes black at the end of the load.",
+    "fix": "This recipe: wined3d plus the NVIDIA identity for csgo.exe on engine r7."
+   }
+  ]
+ },
+ {
+  "id": "cyberpunk-2077",
+  "kind": "game",
+  "title": "Cyberpunk 2077",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "steps": [
+   {
+    "type": "environment",
+    "name": "ROSETTA_ADVERTISE_AVX",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "One manual step: in Steam, right-click Cyberpunk 2077 → Properties → Launch Options, add --launcher-skip. REDlauncher cannot create its OpenGL context under Wine; skipping it costs nothing."
+   },
+   {
+    "type": "note",
+    "text": "In the same Properties window, turn the Steam Overlay OFF for this game — it black-screens the launch."
+   },
+   {
+    "type": "note",
+    "text": "In-game: keep Ray Tracing OFF (software-translated, ~10 fps). Steam Deck preset + FSR 2.1 is the reported baseline (~17 fps avg on a base M5). First runs stutter while shaders compile; it settles."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Engine crash immediately at launch",
+    "fix": "this recipe sets ROSETTA_ADVERTISE_AVX=1 on the bottle (same as the Advertise AVX toggle)"
+   },
+   {
+    "symptom": "REDlauncher error mentioning QSurfaceFormat / libEGL.dll",
+    "fix": "add --launcher-skip to the game's Steam launch options"
+   },
+   {
+    "symptom": "Black screen at launch",
+    "fix": "disable the Steam Overlay for this game"
+   },
+   {
+    "symptom": "Slideshow (~10 fps)",
+    "fix": "turn Ray Tracing off"
+   }
+  ]
+ },
+ {
+  "id": "death-stranding-directors-cut",
+  "kind": "game",
+  "title": "Death Stranding Director's Cut",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "steps": [
+   {
+    "type": "renderer",
+    "renderer": "d3dmetal"
+   },
+   {
+    "type": "environment",
+    "name": "ROSETTA_ADVERTISE_AVX",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "The Director's Cut checks for AVX at launch like the original and stops with \"Death Stranding requires a CPU with AVX support\" when Rosetta hides it. The recipe advertises AVX to the game. DirectX 12, so D3DMetal. Confirmed by a player on an M4 Max, who got it running once AVX was advertised (highball#514)."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "\"Death Stranding requires a CPU with AVX support\" at launch",
+    "fix": "the recipe advertises AVX to the game (ROSETTA_ADVERTISE_AVX=1), or the Compatibility switch in Environment settings"
+   }
+  ]
+ },
+ {
+  "id": "death-stranding",
+  "kind": "game",
+  "title": "Death Stranding",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "steps": [
+   {
+    "type": "renderer",
+    "renderer": "d3dmetal"
+   },
+   {
+    "type": "environment",
+    "name": "ROSETTA_ADVERTISE_AVX",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "The game checks for AVX at launch and stops with \"Death Stranding requires a CPU with AVX support\" when Rosetta hides it (highball#107, M5). The recipe advertises AVX to the game. DirectX 12, so D3DMetal. Confirmed by the reporter on an M5 with Highball 0.9.19 (Epic copy)."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "\"Death Stranding requires a CPU with AVX support\" at launch (reported on an M5)",
+    "fix": "the recipe advertises AVX to the game (ROSETTA_ADVERTISE_AVX=1), or the Compatibility switch in Environment settings"
+   },
+   {
+    "symptom": "\"failed to load d3d12.dll\" with exception C06D007F right after the AVX check (reported on an M5, Epic copy, Highball 0.9.15)",
+    "fix": "Highball 0.9.19 and its engines r3 and r9. Confirmed by the reporter"
+   }
+  ]
+ },
+ {
+  "id": "detroit-become-human-demo",
+  "kind": "game",
+  "title": "Detroit: Become Human Demo",
+  "requires": [
+   "steam"
+  ],
+  "engine": "x64-crossover26.3-r31",
+  "renderer": null,
+  "steps": [
+   {
+    "type": "environment",
+    "name": "HB_MVK_LENIENT_INTERFACES",
+    "value": "1"
+   },
+   {
+    "type": "environment",
+    "name": "MVK_CONFIG_SHADER_COMPRESSION_ALGORITHM",
+    "value": "1"
+   },
+   {
+    "type": "environment",
+    "name": "MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "The full game's settings, for its free demo. Asks for the Wine 11 engine r31 or newer, whose MoltenVK carries the changes this game needs. The game draws with Vulkan through MoltenVK, so the graphics mode does not matter. HB_MVK_LENIENT_INTERFACES turns on two MoltenVK workarounds made for Detroit, the second variable compresses the shader source MoltenVK keeps in memory and the third compiles shaders on every core. The launcher still warns that the graphics card is not supported, press OK. The "
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "A blur over parts of the picture every so often",
+    "fix": "none in Highball, which does not change game files"
+   }
+  ]
+ },
+ {
+  "id": "detroit-become-human",
+  "kind": "game",
+  "title": "Detroit: Become Human",
+  "requires": [
+   "steam"
+  ],
+  "engine": "x64-crossover26.3-r31",
+  "renderer": null,
+  "steps": [
+   {
+    "type": "environment",
+    "name": "HB_MVK_LENIENT_INTERFACES",
+    "value": "1"
+   },
+   {
+    "type": "environment",
+    "name": "MVK_CONFIG_SHADER_COMPRESSION_ALGORITHM",
+    "value": "1"
+   },
+   {
+    "type": "environment",
+    "name": "MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "Asks for the Wine 11 engine r31 or newer, whose MoltenVK carries the changes this game needs. The game draws with Vulkan through MoltenVK, so the graphics mode does not matter. HB_MVK_LENIENT_INTERFACES turns on two MoltenVK workarounds made for Detroit (vertex input and render targets, ported from DiAvisoo's MoltenVK changes), the second variable compresses the shader source MoltenVK keeps in memory (LZFSE) and the third compiles shaders on every core. The launcher still warns that the graphics"
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "A blur over parts of the picture every so often",
+    "fix": "none in Highball, which does not change game files"
+   }
+  ]
+ },
+ {
+  "id": "diablo-ii-resurrected",
+  "kind": "game",
+  "title": "Diablo II: Resurrected",
+  "requires": [
+   "steam"
+  ],
+  "engine": "x64-crossover26.3-r35",
+  "renderer": "d3dmetal",
+  "steps": [
+   {
+    "type": "renderer",
+    "renderer": "d3dmetal"
+   },
+   {
+    "type": "environment",
+    "name": "HB_FIBER_MIRROR",
+    "value": "0"
+   },
+   {
+    "type": "environment",
+    "name": "CX_APPLEGPTK_LIBD3DSHARED_PATH",
+    "value": "${frameworks}/renderer/d3dmetal/external/libd3dshared.dylib"
+   },
+   {
+    "type": "environment",
+    "name": "ROSETTA_ADVERTISE_AVX",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "Asks for the Wine 11 engine r35 or newer. Direct3D 12, so D3DMetal. HB_FIBER_MIRROR=0 stops Wine copying the game's fiber into the slot where macOS keeps the thread's priority class. D3DMetal calls macOS code from the game's own threads, and with the copy on the game exited a few seconds after start, before any window. CX_APPLEGPTK_LIBD3DSHARED_PATH has Wine load D3DMetal's libd3dshared.dylib from the engine, without which the game ran with no window. AVX is advertised as in the player's runs, n"
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "The cursor keeps switching between the game's cursor and the Mac pointer",
+    "fix": "turn the Metal performance HUD off in the environment's graphics settings"
+   }
+  ]
+ },
+ {
+  "id": "five-nights-at-freddys-2",
+  "kind": "game",
+  "title": "Five Nights at Freddy's 2",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "dxvk",
+  "steps": [
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\FiveNightsatFreddys2.exe\\X11 Driver",
+    "name": "EmulateModeset",
+    "valueType": "REG_SZ",
+    "data": "y"
+   },
+   {
+    "type": "note",
+    "text": "Same fix as the first game: it asks for a small fullscreen mode Wine's Mac driver cannot switch to, so Wine emulates the mode change for this executable and scales the window to the screen. Unverified for this game (highball#67 reported a freeze on DXVK and 5 fps on Wine's own Direct3D on the default engine); the first game runs at 60 fps with it."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Freezes on DXVK after the first frame, runs at about 5 fps on Wine's own Direct3D (reported on the default engine, highball#67)",
+    "fix": "this recipe's display-mode emulation, unverified"
+   }
+  ]
+ },
+ {
+  "id": "five-nights-at-freddys",
+  "kind": "game",
+  "title": "Five Nights at Freddy's",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "dxvk",
+  "steps": [
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\FiveNightsatFreddys.exe\\X11 Driver",
+    "name": "EmulateModeset",
+    "valueType": "REG_SZ",
+    "data": "y"
+   },
+   {
+    "type": "note",
+    "text": "The game asks Windows for a 1280x800 fullscreen mode. Wine's Mac driver cannot switch a Mac display for it, and without this setting it reported success while leaving the display as it was, so the picture landed down and to the right with black bars and a clipped edge on any display that is not 16:10. With EmulateModeset, Wine emulates the mode change itself (the game sees its 1280x800, Wine scales the fullscreen window to the real screen), and the picture fills the screen and centres. Scoped to"
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "fort-solis",
+  "kind": "game",
+  "title": "Fort Solis",
+  "requires": [],
+  "renderer": "d3dmetal",
+  "steps": [
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\Sycamore-Win64-Shipping.exe\\DllOverrides",
+    "name": "mfplat",
+    "valueType": "REG_SZ",
+    "data": ""
+   },
+   {
+    "type": "note",
+    "text": "After the loading screen Fort Solis plays a video through Windows Media Foundation, and on the default engine its frames reach D3DMetal as a texture with no Metal format: Metal refuses it (invalid pixelFormat 0) and the game freezes about 30 seconds later behind a white rectangle, as The Last Caretaker's menu did. With Media Foundation's platform library disabled for the game's executable only, that video is skipped and the game plays. Confirmed by the reporter with the GOG copy on an M1 on the "
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "forza-horizon-6",
+  "kind": "game",
+  "title": "Forza Horizon 6",
+  "requires": [
+   "steam",
+   "concrt140-native"
+  ],
+  "renderer": "d3dmetal",
+  "engine": "x64-crossover26.3-r18",
+  "steps": [
+   {
+    "type": "sync",
+    "sync": "msync"
+   },
+   {
+    "type": "environment",
+    "name": "D3DM_VENDOR_ID",
+    "value": "0x10de"
+   },
+   {
+    "type": "environment",
+    "name": "D3DM_DEVICE_ID",
+    "value": "0x2786"
+   },
+   {
+    "type": "environment",
+    "name": "D3DM_DEVICE_DESCRIPTION",
+    "value": "NVIDIA GeForce RTX 4070"
+   },
+   {
+    "type": "note",
+    "text": "Forza Horizon 6 needs macOS 27 and the Wine 11 engine r18, which carries Apple's D3DMetal 4. Its copy protection opens files in a way the Wine 10 engine does not handle, and it refuses D3DMetal 3 as an unsupported graphics card (FH205). D3DMetal presents itself as an AMD card by default, and the game then crashes in its AMD-only code (its FHE21 dialog), so this recipe has D3DMetal report an NVIDIA GeForce RTX 4070 instead. The game then offers NVIDIA Reflex, and DLSS Super Resolution when Enable"
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Since the game's update of November 3, 2026, it closes within a minute of starting with Wine's Program Error dialog (forzahorizon6.exe, a write to address 0x9 or 0x29)",
+    "fix": "Highball 0.10.26 or later loads Microsoft's concrt140 for this game by itself. Before that, in the environment's Settings, Advanced, DLL overrides, add concrt140=n,b, then stop the environment and start the game again"
+   },
+   {
+    "symptom": "The built-in Benchmark Mode shows a black screen",
+    "fix": "none yet, read the frame rate from Highball's HUD instead"
+   },
+   {
+    "symptom": "'Your graphics card is not supported (Code: FH205)' or a crash with Code FHE21 right after the splash",
+    "fix": "apply this recipe and accept the engine Play offers"
+   },
+   {
+    "symptom": "Asked to sign in to Xbox again on every start",
+    "fix": "the r18 engine this recipe asks for keeps it"
+   },
+   {
+    "symptom": "DLSS is not in the game's Video settings",
+    "fix": "update Highball, turn on Enable DLSS (MetalFX), stop the environment and start the game again"
+   }
+  ]
+ },
+ {
+  "id": "grand-theft-auto-v",
+  "kind": "game",
+  "title": "Grand Theft Auto V (Legacy)",
+  "requires": [
+   "steam",
+   "rockstar"
+  ],
+  "renderer": "dxmt",
+  "engine": "x64-crossover26.3-r15",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Asks for the Wine 11 engine r15 or newer since 2026-10-03 (was r5). On r11 to r14 the Rockstar Games Launcher installer stops at once, and an environment already on an older revision is not moved on its own, so raising the pin makes Play offer the newest revision to those environments. Everything installed stays."
+   },
+   {
+    "type": "note",
+    "text": "Needs engine x64-crossover26.3-r5 or later. Earlier engines cannot render the Rockstar launcher's sign-in window, which is a browser view drawn by a separate process, so the game can never start."
+   },
+   {
+    "type": "note",
+    "text": "Story mode only. GTA Online uses BattlEye, a kernel-level anti-cheat, which cannot run under Wine on any tool."
+   },
+   {
+    "type": "note",
+    "text": "If sign-in fails with 'we are unable to handle your request at this time', check the Mac's clock: System Settings, General, Date & Time, with the time zone set automatically. A wrong clock is refused by Rockstar and looks like an account or network problem."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "The Rockstar launcher shows a blank sign-in window and the game never starts.",
+    "fix": "use engine x64-crossover26.3-r5 or later with the DXMT renderer. The rockstar recipe sets DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN=1, which is also required."
+   }
+  ]
+ },
+ {
+  "id": "half-life-2",
+  "kind": "game",
+  "title": "Half-Life 2 DirectX 9 path",
+  "requires": [
+   "steam"
+  ],
+  "optIn": true,
+  "steps": [
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Valve\\Source\\hl2\\Settings",
+    "name": "AutoConfigVersion",
+    "valueType": "REG_DWORD",
+    "data": "1"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Valve\\Source\\hl2\\Settings",
+    "name": "VendorID",
+    "valueType": "REG_DWORD",
+    "data": "4098"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Valve\\Source\\hl2\\Settings",
+    "name": "DeviceID",
+    "valueType": "REG_DWORD",
+    "data": "29631"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Valve\\Source\\hl2\\Settings",
+    "name": "DXLevel_V1",
+    "valueType": "REG_DWORD",
+    "data": "95"
+   },
+   {
+    "type": "note",
+    "text": "Optional. This build of Half-Life 2 ships no table of graphics cards, so on its first start on a Mac it picks its DirectX 8 path whatever the graphics mode: no HDR lighting, simpler water and shaders. This fix stores the DirectX 9 level (95) with the graphics card Wine's own Direct3D presents, so the game keeps it. It costs about a fifth of the frame rate: 65 fps against 52 in the game's own benchmark on an M4. It works with Wine's own Direct3D, the mode this game's page picks. In another mode t"
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "The game runs its DirectX 8 path (no HDR lighting, simpler water and shaders) on a fresh install",
+    "fix": "this optional recipe. A stored DXLevel_V1 sticks only next to the DeviceID and VendorID of the card the game sees, which is why the recipe writes Wine's own Direct3D identity (0x1002, 0x73BF) with it. A lone DXLevel_V1 is re-detected to 80"
+   }
+  ]
+ },
+ {
+  "id": "helldivers-2",
+  "kind": "game",
+  "title": "HELLDIVERS 2",
+  "requires": [
+   "steam"
+  ],
+  "engine": "x64-crossover26.3-r7",
+  "renderer": "d3dmetal",
+  "steps": [
+   {
+    "type": "environment",
+    "name": "ROSETTA_ADVERTISE_AVX",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "The game checks for AVX2 before anything else and stops with 'Incompatible CPU detected' when Rosetta hides it (Highball's default). This recipe advertises it. Rosetta supports AVX2 on macOS 15 and later."
+   },
+   {
+    "type": "note",
+    "text": "DirectX 12 only: needs Apple's D3DMetal, which Play offers with Apple's licence, on the Wine 11 engine (CrossOver 26.3 tree) that CrossOver users play it on. GameGuard runs in user mode and CrossOver 26 users play online through it; a game patch can break that until the next one. Not verified on Highball yet: the first report that reaches the ship is the row."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "'Incompatible CPU detected' at launch",
+    "fix": "this recipe sets ROSETTA_ADVERTISE_AVX=1"
+   }
+  ]
+ },
+ {
+  "id": "hogwarts-legacy",
+  "kind": "game",
+  "title": "Hogwarts Legacy",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "steps": [
+   {
+    "type": "renderer",
+    "renderer": "d3dmetal"
+   },
+   {
+    "type": "environment",
+    "name": "ROSETTA_ADVERTISE_AVX",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "DirectX 12 only, so D3DMetal, on Highball 0.9.19 or later (its engines carry the corrected DirectX 12 shim, without it the game reports \"Failed to initialize DirectX 12\", highball-db#48). Never add -dx11, the game crashes at start with two graphics API flags. AVX is advertised to the game because it was on in the working run; whether it is needed is not known."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "\"Failed to initialize DirectX 12\" a few seconds after launch on D3DMetal, no crash, no log (reported on an M4 Max, macOS 15.7.7)",
+    "fix": "Highball 0.9.19 and its engines r3 and r9. Confirmed by the reporter"
+   },
+   {
+    "symptom": "Crashes at second zero at fixed addresses when -dx11 is among the Steam launch options",
+    "fix": "never use -dx11 with this game"
+   }
+  ]
+ },
+ {
+  "id": "humanitz",
+  "kind": "game",
+  "title": "HumanitZ",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "steps": [
+   {
+    "type": "renderer",
+    "renderer": "d3dmetal"
+   },
+   {
+    "type": "note",
+    "text": "D3DMetal gets past the DXMT crash (a shared texture DXMT cannot create, highball#95) and, unlike DXVK, lights the scenes: the maintainer ran the free demo on an M1 Pro on 2026-09-17 through the menus, character creation and the spawn picker, all with lit 3D backdrops at 45 to 57 fps fullscreen on the built-in display. The reporter found DXVK far too dark to play. Gameplay past the spawn is not measured here yet."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "On DXMT the game crashes at start with \"Direct3DDevice->CreateTexture2D failed with error E_FAIL\", MiscFlags 0x2 (reported on an M5 Pro)",
+    "fix": "DXVK, set by the recipe"
+   },
+   {
+    "symptom": "On DXVK the menu draws but the game itself is very dark, characters and terrain barely visible (reported on an M5 Pro)",
+    "fix": "none verified yet, D3DMetal is the next mode to try, the row is updated when the reporter answers"
+   }
+  ]
+ },
+ {
+  "id": "marvels-guardians-of-the-galaxy",
+  "kind": "game",
+  "title": "Marvel's Guardians of the Galaxy",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "engine": "x64-crossover26.3-r5",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Needs engine x64-crossover26.3-r5 or later: earlier engines render the menu and then crash on Play Game, because Wine did not tell the game which task it was running on."
+   },
+   {
+    "type": "dlloverride",
+    "value": "amd_ags_x64="
+   },
+   {
+    "type": "note",
+    "text": "DirectX 12 only, so it needs Apple's DirectX 12 support. DXMT stops at \"No suitable D3D12 adapter found\" before the splash. Needs engine x64-crossover26.3-r5 or later: earlier engines crash on Play Game."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "A dialog before launch says the graphics card driver is older than supported.",
+    "fix": "the recipe disables amd_ags_x64.dll, which is the library's own absence rather than a trick: there is no AMD GPU here, so its extensions cannot work anyway. Verified 2026-09-09: with the override the prompt does not appear and the game runs. Without it, answering Yes also works."
+   },
+   {
+    "symptom": "About 10 fps for the first minute, then 17-32 fps.",
+    "fix": "settings that cut draw calls (shadows, level of detail, object density) are what gain frames. Resolution is nearly free here, so lowering it does not help and raising it costs little."
+   }
+  ]
+ },
+ {
+  "id": "metaphor-refantazio",
+  "kind": "game",
+  "title": "Metaphor: ReFantazio",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "dxmt",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Needs engine x64-crossover26.3-r8 or later: it keeps the game's current-fiber pointer and macOS's per-thread QoS class from sharing one slot, which is why the Wine 10 engine crashed at the first fiber switch and the Wine 11 engines r5 to r7 opened a black window and hung. Measured with the free Prologue Demo on 2026-09-12 (highball#80). No setting, graphics mode or AVX switch replaces the engine."
+   },
+   {
+    "type": "note",
+    "text": "DirectX 11, so DXMT. 55 to 59 fps on an M1 Pro at 1728x1117 in the prologue desert. CrossOver users report the sound cutting out and an audio fix; not seen here in 35 minutes."
+   },
+   {
+    "type": "note",
+    "text": "Keyboard: Return confirms, Escape opens the pause menu with Skip for cutscenes, F fast-forwards dialogue. The Yes/No prompts default to No, so press Up before Return."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Engines before r8: page fault reading 0x20FF seconds after launch (Wine 10, r0 to r2), or a black window and a hang at full CPU (Wine 11, r5 to r7)",
+    "fix": "engine x64-crossover26.3-r8 or later; no setting changes it"
+   }
+  ],
+  "engine": "x64-crossover26.3-r8"
+ },
+ {
+  "id": "microsoft-flight-simulator-2024",
+  "kind": "game",
+  "title": "Microsoft Flight Simulator 2024",
+  "requires": [
+   "steam",
+   "flight-controls-raw-hid"
+  ],
+  "renderer": "vkd3d",
+  "engine": "arm64-wine11.18-r6",
+  "knownIssues": [
+   {
+    "symptom": "Joysticks, yokes, throttles and pedals do not show up in the game's controls, only mouse and keyboard",
+    "fix": "this recipe's engine r6 starts it, and Highball offers the move when you press Play"
+   },
+   {
+    "symptom": "A Honeycomb Bravo throttle quadrant shows up as a gamepad (Controller_1) and its levers move the menus, or the Alpha yoke does not show up at all",
+    "fix": "this recipe's Flight controls as on Windows tweak reads Honeycomb devices directly, as Windows does; from Highball 0.10.23, Play applies it to environments set up before"
+   },
+   {
+    "symptom": "On the Intel engines the game refuses to start with 'Your graphics card does not support Shader Model 6.7', or quits during its first loading screen",
+    "fix": "this recipe asks for the native arm64 preview engine, which Play offers for this game"
+   },
+   {
+    "symptom": "A short freeze of one to two seconds a few times a flight, more in daylight",
+    "fix": "this recipe sets HB_MVK_NO_LOSSLESS=1 on the environment, which removes most of them, and one flight in four still shows two in daylight"
+   },
+   {
+    "symptom": "About one start in sixteen to forty ends in a crash during the world load",
+    "fix": "none yet, start again"
+   },
+   {
+    "symptom": "About seven minutes to the start screen and four more from Start to the cockpit",
+    "fix": "none, later starts reuse the shader and code caches"
+   }
+  ],
+  "steps": [
+   {
+    "type": "environment",
+    "name": "VKD3D_FEATURE_LEVEL",
+    "value": "12_1"
+   },
+   {
+    "type": "environment",
+    "name": "VKD3D_SHADER_MODEL",
+    "value": "6_7"
+   },
+   {
+    "type": "environment",
+    "name": "VKD3D_CONFIG",
+    "value": "force_native_fp16,no_staggered_submit"
+   },
+   {
+    "type": "environment",
+    "name": "HB_MVK_TEXTURE_2D_AS_ARRAY",
+    "value": "1"
+   },
+   {
+    "type": "environment",
+    "name": "DXVK_CONFIG",
+    "value": "dxgi.maxVideoMemoryBudget=${memoryMB*0.375}"
+   },
+   {
+    "type": "dlloverride",
+    "value": "gameoverlayrenderer64,gameoverlayrenderer=d"
+   },
+   {
+    "type": "environment",
+    "name": "HB_MVK_NO_LOSSLESS",
+    "value": "1"
+   },
+   {
+    "type": "environment",
+    "name": "HB_FEX_SMC_SKIP_SAME",
+    "value": "1"
+   },
+   {
+    "type": "environment",
+    "name": "HB_FEX_SMC_RETIRE",
+    "value": "1"
+   },
+   {
+    "type": "environment",
+    "name": "HB_FEX_SMC_HOT_MAXINST",
+    "value": "64"
+   },
+   {
+    "type": "environment",
+    "name": "HB_FEX_VM_FASTPATH",
+    "value": "1"
+   },
+   {
+    "type": "environment",
+    "name": "HB_FEX_SMC_DEFER_CALLRET",
+    "value": "1"
+   },
+   {
+    "type": "environment",
+    "name": "FEX_DYNAMICL1CACHE",
+    "value": "0"
+   },
+   {
+    "type": "note",
+    "text": "Microsoft Flight Simulator 2024 runs on Highball's native arm64 preview engine, which this recipe asks for, and the Intel engines cannot start it. The engine needs macOS 26.5 or later. It was tested on a Mac with 32 GB of memory, where the game used 25 to 27 GB. The first start takes about seven minutes to the start screen and four more from Start to the cockpit, and later starts reuse the shader and code caches. On a base M4 in daylight, expect 22 to 25 fps parked and 19 to 21 on the take-off r"
+   }
+  ]
+ },
+ {
+  "id": "minecraft-dungeons",
+  "kind": "game",
+  "title": "Minecraft Dungeons",
+  "requires": [
+   "steam"
+  ],
+  "renderer": null,
+  "engine": "x64-crossover26.3-r19",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Asks for the Wine 11 engine r19 or newer, the D3DMetal 3 line, which runs on macOS 14 and later. The game signs in with a Microsoft account through Xbox's sign-in, and on the default engine Wine forgets that sign-in at every start (its credential lookup fails on macOS when the Keychain has no match). The Wine 11 engines carry the fix, the same one that keeps Forza Horizon 6 signed in (confirmed by the reporter of highball-db#707 on r27). Everything installed in the environment stays."
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "mirrors-edge-catalyst",
+  "kind": "game",
+  "title": "Mirror's Edge Catalyst",
+  "requires": [
+   "steam",
+   "ea-app"
+  ],
+  "renderer": null,
+  "engine": "x64-crossover26.3-r15",
+  "steps": [
+   {
+    "type": "note",
+    "text": "The Steam copy runs through the EA app, which Steam installs on the game's first start and which only installs on the Wine 11 engine (highball-db#318). This recipe asks for that engine and installs the EA app first; sign in to it once, then start the game from Steam. The game itself has not been verified here yet."
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "nuclear-option",
+  "kind": "game",
+  "title": "Nuclear Option",
+  "requires": [
+   "steam"
+  ],
+  "steps": [
+   {
+    "type": "file",
+    "path": "Program Files (x86)/Steam/steamapps/common/Nuclear Option/steam_appid.txt",
+    "contents": "2168680\n"
+   },
+   {
+    "type": "note",
+    "text": "Without this file the game can sit on its loading screen after the main menu for good; with it the game's Steam support initialises on its own and the load finishes (a player's fix, highball#322)."
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "onimusha-way-of-the-sword-benchmark",
+  "kind": "game",
+  "title": "Onimusha: Way of the Sword Benchmark",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "engine": "x64-crossover26.3-r25",
+  "steps": [
+   {
+    "type": "environment",
+    "name": "HB_TSSHIM_ATOMIC64",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "Capcom's RE Engine asks DirectX 12 for 64-bit atomics on descriptor heap resources and refuses the graphics card without them. On M1 and M2 chips Apple's D3DMetal answers no, so this recipe moves the game to the Wine 11 engine r25 or later, whose DirectX 12 layer in front of D3DMetal answers yes when HB_TSSHIM_ATOMIC64=1 is set, and sets it. Confirmed by a player on an M1 Pro with the unmodified D3DMetal 3 (Highball 0.10.16). On an M4 D3DMetal answers yes by itself and the variable changes nothi"
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "onimusha-way-of-the-sword-demo",
+  "kind": "game",
+  "title": "Onimusha: Way of the Sword Demo",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "engine": "x64-crossover26.3-r25",
+  "steps": [
+   {
+    "type": "environment",
+    "name": "HB_TSSHIM_ATOMIC64",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "Capcom's RE Engine asks DirectX 12 for 64-bit atomics on descriptor heap resources and refuses the graphics card without them. On M1 and M2 chips Apple's D3DMetal answers no, so this recipe moves the game to the Wine 11 engine r25 or later, whose DirectX 12 layer in front of D3DMetal answers yes when HB_TSSHIM_ATOMIC64=1 is set, and sets it. Confirmed by a player on an M1 Pro with the unmodified D3DMetal 3 (Highball 0.10.16). On an M4 D3DMetal answers yes by itself and the variable changes nothi"
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "overwatch-2",
+  "kind": "game",
+  "title": "Overwatch 2",
+  "requires": [
+   "steam"
+  ],
+  "renderer": null,
+  "engine": "x64-crossover26.3-r15",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Asks for the Wine 11 engine r15 or newer. On the default engine the game starts but never opens a window, on every graphics mode (highball#232, reproduced on an M4 on 2026-10-01). On the Wine 11 engine it opens, shows Blizzard's account link screen on a first start, and a player on an M5 Pro reports it plays flawlessly (2026-10-05). Everything installed in the environment stays."
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "paperback-the-game",
+  "kind": "game",
+  "title": "Paperback: The Game",
+  "requires": [
+   "steam"
+  ],
+  "renderer": null,
+  "engine": "x64-crossover26.3-r21",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Paperback runs on the Wine 11 engine r21 and on no engine before it. The game (Loom engine, SDL and OpenGL) loads glClearDepthf in the OpenGL 2.1 context macOS gives it, where older engines hand it nothing, so it crashed at address 0 a second after start on every engine and graphics mode (highball-db#349). r21 answers that call and four like it in old-style contexts (engine patch 0021), and both of the game's builds reach the title menu there. The graphics mode does not apply to an OpenGL game, "
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "persona-5-royal",
+  "kind": "game",
+  "title": "Persona 5 Royal",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "engine": "x64-crossover26.3-r8",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Reported playing on the CrossOver-tree engine (highball-db#22, M5, macOS 27.0): D3DMetal rated 5 of 5 on r7, DXMT running on r8 at 26 fps in Shibuya at 1280x800 on a throttling Mac. The reporter says the Sikarugir (Wine 10) engines do not run it and that r8 loads more stably than r7, so the recipe asks for r8. Highball asks for Apple's licence the first time D3DMetal is used."
+   },
+   {
+    "type": "note",
+    "text": "On engine r7, DXMT with the cross-process swapchain switch kernel-panicked the reporter's Mac. On r8 the reporter says DXMT works and the panic did not recur. Not measured by the maintainer, so the recipe keeps D3DMetal, the rated mode; switch the game to DXMT in Advanced if you want to try it on r8."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "On engine r7 with DXMT and DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN=1 the whole Mac kernel-panicked (reported on an M5, macOS 27.0)",
+    "fix": "the recipe asks for engine r8 and sets D3DMetal, the mode the reporter rated; DXMT on r8 is reported working"
+   },
+   {
+    "symptom": "Does not run on the Sikarugir (Wine 10) engines",
+    "fix": "the recipe asks for engine x64-crossover26.3-r8"
+   }
+  ]
+ },
+ {
+  "id": "planet-coaster-2",
+  "kind": "game",
+  "title": "Planet Coaster 2",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "engine": "x64-crossover26.3-r9",
+  "steps": [
+   {
+    "type": "renderer",
+    "renderer": "d3dmetal"
+   },
+   {
+    "type": "note",
+    "text": "Direct3D 12 only, so D3DMetal, and it needs a Wine 11 engine (Wine 10.8 or newer): on the Wine 10 engines it dies at start with the game's own crash dialog even on D3DMetal. Highball offers the engine before applying this. Denuvo, so Steam must be signed in. Not yet run here. Until 2026-10-06 this recipe also turned on Metal's validation layer (MTL_DEBUG_LAYER=1 with MTL_DEBUG_LAYER_ERROR_MODE=nslog), the Cellar project's workaround for a D3DMetal startup race, reported playable on an M5 there. "
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "With the recipe's configuration in place (Wine 11 r9, D3DMetal, Metal's validation layer on, confirmed by 'Metal API Validation Enabled' in the launch log) the game shows nothing for five minutes; stopping the environment then froze the whole Mac and needed a forced reboot (highball-db#115, Apple M3",
+    "fix": "none confirmed on an M3 Pro. Do not force-stop the environment while the game is up under D3DMetal, quit from the game if it ever shows; close Steam and Play again after changing the environment's variables so the client carries them"
+   },
+   {
+    "symptom": "On an M5 Pro (macOS 27.0.1, engine r18 with D3DMetal 4 and r19 with D3DMetal 3) the game process stays alive with no window, and the Mac becomes unresponsive within minutes and needs a restart (highball-db#356, 2026-10-06)",
+    "fix": "none known"
+   },
+   {
+    "symptom": "Crash dialog offering to send diagnostics to the developer right at launch (reported highball-db#115, DXMT and D3DMetal, engine x64-sikarugir10.0_6-r2 and r3)",
+    "fix": "Apply this recipe on the Wine 11 engine it asks for. The Cellar workaround (MTL_DEBUG_LAYER=1 and MTL_DEBUG_LAYER_ERROR_MODE=nslog) is not recommended: on an M3 Pro and an M5 Pro it led to a frozen Mac that needed a restart"
+   }
+  ]
+ },
+ {
+  "id": "portal-1",
+  "kind": "game",
+  "title": "Portal",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "dxvk",
+  "steps": [
+   {
+    "type": "file",
+    "path": "Program Files (x86)/Steam/steamapps/common/Portal/portal/cfg/autoexec.cfg",
+    "contents": "mat_hdr_level 2\nmat_tonemapping_occlusion_use_stencil 1\n"
+   },
+   {
+    "type": "note",
+    "text": "Portal runs with HDR on, with the lighting and bloom it has on Windows. On a Mac, Source's HDR auto-exposure pass used to make map loads freeze or crash, so this recipe turned HDR off. It now sets mat_tonemapping_occlusion_use_stencil 1, Source's own switch that runs that pass on the stencil buffer, the fix that brought HDR back in Portal 2. If loads ever freeze, turn HDR off again by changing mat_hdr_level 2 to 0 in portal/cfg/autoexec.cfg. Keep the game on DXVK."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Freeze or crash at the end of map loads with HDR enabled",
+    "fix": "mat_tonemapping_occlusion_use_stencil 1 (this recipe writes it into portal/cfg/autoexec.cfg) runs that pass on the stencil buffer. Checked on an M4, macOS 27.0, engine x64-sikarugir10.0_6-r21, DXVK, 2026-10-07: testchmb_a_00 and testchmb_a_08 load with HDR on and the first portals draw. Turning HDR off (mat_hdr_level 0) still works as a fallback."
+   }
+  ]
+ },
+ {
+  "id": "portal-2",
+  "kind": "game",
+  "title": "Portal 2",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "dxvk",
+  "steps": [
+   {
+    "type": "file",
+    "path": "Program Files (x86)/Steam/steamapps/common/Portal 2/portal2/cfg/video.txt",
+    "contents": "\"VideoConfig\"\n{\n\t\"setting.mat_hdr_level\"\t\t\"2\"\n}\n"
+   },
+   {
+    "type": "file",
+    "path": "Program Files (x86)/Steam/steamapps/common/Portal 2/portal2/cfg/autoexec.cfg",
+    "contents": "mat_hdr_level 2\nmat_tonemapping_occlusion_use_stencil 1\n"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\portal2.exe\\Direct3D",
+    "name": "VideoMemorySize",
+    "valueType": "REG_SZ",
+    "data": "2047"
+   },
+   {
+    "type": "note",
+    "text": "Portal 2 runs with HDR on, with the lighting, bloom and haze it has on Windows. On a Mac, Source's HDR auto-exposure pass used to make every map load freeze or crash, because it draws into a pass with nothing attached, which the Mac's GPU driver gives up on. This recipe sets mat_tonemapping_occlusion_use_stencil 1, Source's own switch that runs that pass on the stencil buffer instead, and HDR then loads and plays. If loads ever freeze with a white or stuck screen, turn HDR off again by changing "
+   },
+   {
+    "type": "note",
+    "text": "Portal 2 sizes video memory from Windows' WMI, where Wine reports 4294967295 bytes on a Mac with a lot of memory. The game reads that as -1 and picks its lowest Model / Texture Detail on its first start. The recipe tells Wine to report 2047 MB to portal2.exe, so the game picks High. A config saved before this keeps its old setting: set Model / Texture Detail to High in Options, Video, Advanced once."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Freeze or crash at the end of every map load (white or stuck screen), menus fine",
+    "fix": "mat_tonemapping_occlusion_use_stencil 1 (this recipe writes it into portal2/cfg/autoexec.cfg) runs that pass on the stencil buffer, so it has an attachment, and HDR works. Measured on an M4 with macOS 27.0, engine x64-sikarugir10.0_6-r21 and DXVK on 2026-10-07, in nine map loads with HDR on across sp_a1_intro1, sp_a1_intro2, sp_a1_intro3 and sp_a2_laser_intro, the last two with this recipe applied"
+   },
+   {
+    "symptom": "Textures look softer than on Windows. Options, Video, Advanced shows Model / Texture Detail on Low after the first start",
+    "fix": "this recipe sets HKCU\\Software\\Wine\\AppDefaults\\portal2.exe\\Direct3D VideoMemorySize = 2047, then the game reports 2047 MB and saves gpu_mem_level 2 (High). Verified on the M4, macOS 27.0, r21. A config saved before needs Model / Texture Detail set to High once by hand."
+   }
+  ]
+ },
+ {
+  "id": "pragmata-sketchbook-demo",
+  "kind": "game",
+  "title": "PRAGMATA SKETCHBOOK - DEMO",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "engine": "x64-crossover26.3-r25",
+  "steps": [
+   {
+    "type": "environment",
+    "name": "HB_TSSHIM_ATOMIC64",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "Capcom's RE Engine asks DirectX 12 for 64-bit atomics on descriptor heap resources and refuses the graphics card without them. On M1 and M2 chips Apple's D3DMetal answers no, so this recipe moves the game to the Wine 11 engine r25 or later, whose DirectX 12 layer in front of D3DMetal answers yes when HB_TSSHIM_ATOMIC64=1 is set, and sets it. Confirmed by a player on an M1 Pro with the unmodified D3DMetal 3 (Highball 0.10.16). On an M4 D3DMetal answers yes by itself and the variable changes nothi"
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "raceroom-racing-experience",
+  "kind": "game",
+  "title": "RaceRoom newer Direct3D 9 layer",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "dxvk",
+  "engine": "x64-sikarugir10.0_6-r5",
+  "optIn": true,
+  "steps": [
+   {
+    "type": "copy",
+    "from": "renderers/d9vk-modern/wine/x86_64-windows/d3d9.dll",
+    "to": "Program Files (x86)/Steam/steamapps/common/raceroom racing experience/Game/x64/d3d9.dll",
+    "asNative": true
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\RRRE64.exe\\DllOverrides",
+    "name": "d3d9",
+    "valueType": "REG_SZ",
+    "data": "n,b"
+   },
+   {
+    "type": "note",
+    "text": "Optional, never applied by Play: puts the DXVK-MacOS 3.1 Direct3D 9 (the engine's d9vk-modern directory) beside RRRE64.exe with a per-program override, so this game alone runs on it while every other game keeps the default layer. It rendered the game, practice and races with AI, for one reporter on an M3 whose sessions froze with VK_ERROR_DEVICE_LOST on the default layer (highball-db#60); when the withdrawn r4 engine put the same layer on every launch's path, another reporter got RaceRoom in gra"
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Pre-race screen freezes after the track loads, VK_ERROR_DEVICE_LOST in the Direct3D 9 log (default layer)",
+    "fix": "apply this optional fix under Advanced on the game's page; if the picture turns grayscale, remove the copied d3d9.dll next to RRRE64.exe and the override, both reported outcomes exist"
+   },
+   {
+    "symptom": "Applying this fix changes nothing on a DXVK launch",
+    "fix": "none shipped yet; a per-program layer choice is planned (Highball plan item 14). Setting this game's mode to Wine's own Direct3D makes the copy the Direct3D 9 in use, untested on RaceRoom"
+   }
+  ]
+ },
+ {
+  "id": "red-dead-redemption-2",
+  "kind": "game",
+  "title": "Red Dead Redemption 2",
+  "requires": [
+   "steam",
+   "rockstar"
+  ],
+  "renderer": "dxmt",
+  "engine": "x64-crossover26.3-r15",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Asks for the Wine 11 engine r15 or newer since 2026-10-03 (was r7). On r11 to r14 the Rockstar Games Launcher installer stops at once, and an environment already on an older revision is not moved on its own, so raising the pin makes Play offer the newest revision to those environments. Everything installed stays."
+   },
+   {
+    "type": "note",
+    "text": "Needs engine x64-crossover26.3-r6 or later (the recipe asks for r7, which carries the same MoltenVK plus the NVAPI stub other games need): its MoltenVK accepts the linear-tiled 3D, mipmapped and array images the game creates. On every earlier engine the game exits at 98 per cent of its first load."
+   },
+   {
+    "type": "note",
+    "text": "Install the Rockstar Games Launcher through Highball first (Add games, Rockstar) rather than letting Steam's first run install it: on engines r11 to r14 Steam's installer stops at once with 'make sure all instances of the Rockstar Games Launcher have been closed' (fixed in r15), and on r7 the launcher installed through Highball initialised Steam and started the game on an M4 (2026-10-02)."
+   },
+   {
+    "type": "note",
+    "text": "Leave the game on its own Vulkan renderer (the default). The graphics mode setting applies to the Rockstar launcher, which needs DXMT, not to the game."
+   },
+   {
+    "type": "note",
+    "text": "Tested at 1280x720 windowed, set in Documents/Rockstar Games/Red Dead Redemption 2/Settings/system.xml (<screenWidth>, <screenHeight>, <windowed value=\"1\" />) after the first run writes the file. About 34 fps in the prologue snow on an M1 Pro."
+   },
+   {
+    "type": "note",
+    "text": "The first key after the game window regains focus is ignored. Press it again."
+   },
+   {
+    "type": "note",
+    "text": "On a 16 GB Mac the game is memory-bound: its footprint passes 13 GB in the prologue and macOS swaps, so the frame rate decays over a minute of play. In Documents/Rockstar Games/Red Dead Redemption 2/Settings/system.xml, vSync 0 and fsr2Index 2 (FSR 2 balanced) keep the menus and cutscenes smoother and halve the GPU time there; they do not remove the memory wall. 24 GB or more removes it. One player saw FSR 2 draw its smaller image in the top left corner of a borderless window at the display's si"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\RDR2.exe\\DllOverrides",
+    "name": "vulkan-1",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "note",
+    "text": "Epic copy: Highball 0.9.12 or later starts it through a stand-in for Epic's launcher so the Rockstar launcher accepts the entitlement. If the game then stops with Error 18 (its Vulkan layer missing), copy vulkan-1.dll from Program Files/Rockstar Games/Social Club next to RDR2.exe in the game folder; the per-program override above makes the game use it. Reported on an M5 Max on engine r8, main menu reached at 1080p ultra (highball#93)."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "On engines before r6: loads to about 98 per cent, opens a window and exits without a frame (Vulkan), or crashes about 30 seconds in with DirectX 12 selected in system.xml.",
+    "fix": "use engine x64-crossover26.3-r6 or later and leave the game on its default Vulkan renderer."
+   },
+   {
+    "symptom": "One vertex shader fails to compile to Metal (gl_CullDistance emitted into an undeclared struct member) and the driver logs many bytes_per_row assertions during loading.",
+    "fix": "none needed so far: nothing visibly missing in the prologue. Recorded so a texture glitch later has a lead."
+   },
+   {
+    "symptom": "On engines r11 to r14 the Rockstar Games Launcher installer stops right after it starts with 'make sure all instances of the Rockstar Games Launcher have been closed' and the launcher is never installed.",
+    "fix": "engine x64-crossover26.3-r15 (Highball 0.10.3). r7, the revision this recipe names, does not have the fault."
+   }
+  ]
+ },
+ {
+  "id": "rollercoaster-tycoon-3-complete-edition",
+  "kind": "game",
+  "title": "RollerCoaster Tycoon 3: Complete Edition",
+  "requires": [],
+  "engine": "x64-crossover26.3-r31",
+  "renderer": "dxvk",
+  "steps": [
+   {
+    "type": "environment",
+    "name": "HB_X87SIDECAR",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "RollerCoaster Tycoon 3's sound ran slow and the game lagged under Rosetta, whose x87 maths is slow, and on the Wine 10 engine it slowed to a crawl before the legal screen. This asks for a Wine 11 engine, which ships athei's x87sidecar, turns the sidecar on for this game with HB_X87SIDECAR=1 and sets DXVK, since D3DMetal and WineD3D draw a placed coaster as grey mush. Measured by udance4ever with the Epic copy on Wine 11 r30 with DXVK on an M1: sound right, 60 fps by the Metal HUD (highball-db#99"
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "tale-of-wuxia",
+  "kind": "game",
+  "title": "Tale of Wuxia",
+  "requires": [
+   "steam"
+  ],
+  "engine": "x64-crossover26.3-r31",
+  "renderer": "dxvk",
+  "steps": [
+   {
+    "type": "environment",
+    "name": "HB_X87SIDECAR",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "Tale of Wuxia's maps crawled at about 4 fps under Rosetta, which translates the game's x87 maths slowly, while its menus ran fast (winedbg samples in highball-db#352). This asks for a Wine 11 engine, which ships athei's x87sidecar, turns the sidecar on for this game with HB_X87SIDECAR=1 and sets DXVK. Measured by the reporter on Wine 11 r30 with DXVK on an M4: 77.5 fps at the village entrance and 58 in the busy village square (highball-db#352, 2026-11-07)."
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "the-last-caretaker",
+  "kind": "game",
+  "title": "The Last Caretaker",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "steps": [
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\VoyageSteam-Win64-Shipping.exe\\DllOverrides",
+    "name": "mfplat",
+    "valueType": "REG_SZ",
+    "data": ""
+   },
+   {
+    "type": "note",
+    "text": "The menu plays a 4K 60 fps video (Content/Movies/Menubgvideo4k60.mp4) through Windows Media Foundation. Under Wine the decoded frames reach D3DMetal as a texture it has no Metal format for: Metal refuses the descriptor (invalid pixelFormat 0), the thread that asked dies, and the game's main thread then waits on it forever, so the window stays black at idle GPU. With Media Foundation's platform library disabled for the game's executable only, the media player fails to open the file, the menu come"
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "the-last-flame",
+  "kind": "game",
+  "title": "The Last Flame",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "dxmt",
+  "engine": "x64-crossover26.3-r11",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Needs engine x64-crossover26.3-r11 or later. Two Wine-on-macOS bugs are fixed there and nowhere else: the last-error slot Unity's Mono reads held a stray pointer, so a missing save file ended the Start click with IOException Unknown error, and the menu video's shared texture got no handle from DXMT. On the Wine 10 engines pressing Start still does nothing and no setting changes that."
+   },
+   {
+    "type": "note",
+    "text": "Use DXMT. DXVK also starts the run on r11 but draws the board at 20 fps against DXMT's 86 on an M1 Pro, and its menu shows a still image where DXMT plays the video."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Pressing Start or Embark does nothing on a first run; Player.log has IOException: Unknown error (0x...) on the save file",
+    "fix": "This recipe's engine, r11 or later. The fault needs the save to be missing, so it hits a first run; a copy that already has a save plays on Wine 10 too (measured 2026-09-22)."
+   },
+   {
+    "symptom": "The menu's background video does not show",
+    "fix": "r11 or later with DXMT. On DXVK the game plays with a still behind the menu."
+   }
+  ]
+ },
+ {
+  "id": "the-sims-legacy-collection",
+  "kind": "game",
+  "title": "The Sims Legacy Collection",
+  "requires": [
+   "steam"
+  ],
+  "steps": [
+   {
+    "type": "environment",
+    "name": "MVK_SHADOW_IMPORT",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "This game draws with Vulkan, not Direct3D, so the renderer setting does nothing for it. What it needs is engine x64-sikarugir10.0_6-r1 or newer, whose MoltenVK carries Highball's shadow-import patch, plus the MVK_SHADOW_IMPORT=1 this recipe sets. Without both, the window opens black: the game's Vulkan device is lost on its first frame and never recovers."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Black window on launch, game and audio running behind it",
+    "fix": "Engine r1 or newer plus MVK_SHADOW_IMPORT=1 (this recipe). Verified: with the patched MoltenVK and the flag, zero device losses and the game plays; with the same build and the flag off, six device losses and a black screen."
+   }
+  ]
+ },
+ {
+  "id": "tomb-raider-iv-vi-remastered",
+  "kind": "game",
+  "title": "Tomb Raider IV-VI Remastered",
+  "requires": [
+   "steam"
+  ],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "environment",
+    "name": "CX_FWD_COMPAT_GL_CTX",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "An OpenGL game. It asks Wine's Mac driver for a 3.2 core context without the forward-compatible bit, which macOS requires, so the driver returned nothing and the game crashed on its first OpenGL call, on every graphics mode. The CrossOver switch the engine's Mac driver carries adds the bit (found and confirmed by the reporter of highball#136 on an M1 Pro, macOS 27). For a sharp picture set the environment's display scaling to 200 percent, which turns on Wine's Retina mode; the reporter saw an up"
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Crashes right after launch on every graphics mode, page fault at address zero (reported on an M1 Pro, macOS 27)",
+    "fix": "this recipe sets CX_FWD_COMPAT_GL_CTX=1, confirmed by the reporter"
+   },
+   {
+    "symptom": "Pixelated picture, the game renders at 1512x982 and is upscaled (reported on an M1 Pro)",
+    "fix": "set the environment's display scaling to 200 percent (Wine's Retina mode), reported by the same person"
+   }
+  ]
+ },
+ {
+  "id": "toram-online",
+  "kind": "game",
+  "title": "Toram Online",
+  "requires": [
+   "steam",
+   "fakejapanese"
+  ],
+  "renderer": "dxvk",
+  "engine": null,
+  "steps": [
+   {
+    "type": "note",
+    "text": "Japanese fonts are installed by the fakejapanese recipe this one pulls in, so Japanese names and chat draw instead of blank squares. One report so far (highball-db#206): playable on DXVK on the Wine 11 engine r8 with the reporter's own fonts. The default Wine 10 engine and the recipe's fonts are not yet confirmed on this game."
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "vaultbreakers",
+  "kind": "game",
+  "title": "Vaultbreakers",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "d3dmetal",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Vaultbreakers is DirectX 12 only and stops with its own 'DirectX 11 not supported' box in the DXMT mode, so this recipe runs it on D3DMetal. D3DMetal needs Apple's licence accepted once, under Graphics in the environment's settings."
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "warframe",
+  "kind": "game",
+  "title": "Warframe",
+  "requires": [
+   "steam"
+  ],
+  "renderer": "dxmt",
+  "steps": [
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\Launcher.exe\\DllOverrides",
+    "name": "dwrite",
+    "valueType": "REG_SZ",
+    "data": ""
+   },
+   {
+    "type": "note",
+    "text": "Warframe's Steam entry starts Tools\\Launcher.exe, an updater with an embedded browser, and that browser paints nothing under this engine's DirectWrite (a black window with no buttons). The override above disables DirectWrite for Launcher.exe alone, so the launcher draws with GDI text, shows its EULA and Play button, and updates the game. The game keeps DirectWrite. Use DXMT for the game; DXVK runs it too but at about half the frame rate. The same per-executable override was described by leontov-"
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "The Warframe launcher window is black; the game never updates or starts",
+    "fix": "the registry step in this recipe, verified 2026-09-04: the launcher showed its EULA, updated the game and started it"
+   },
+   {
+    "symptom": "'Login with Steam' fails and a bind-or-create dialog appears",
+    "fix": "choose Create New or Bind Existing in that dialog"
+   }
+  ]
+ },
+ {
+  "id": "watchmen-the-end-is-nigh",
+  "kind": "game",
+  "title": "Watchmen: The End is Nigh",
+  "requires": [
+   "steam"
+  ],
+  "engine": "x64-crossover26.3-r35",
+  "steps": [
+   {
+    "type": "environment",
+    "name": "HB_X87SIDECAR",
+    "value": "1"
+   },
+   {
+    "type": "note",
+    "text": "Watchmen: The End is Nigh is a 32-bit Direct3D 9 game whose title menu falls to about 1 fps under Rosetta on the Wine 10 engine. This asks for a Wine 11 engine, which ships athei's x87sidecar, and turns the sidecar on for this game with HB_X87SIDECAR=1. Measured by udance4ever on an M1 in a Wine 11 environment in D3DMetal mode: playable, though not smooth, and the title screen unusable again with the sidecar taken out (highball-db#941, 2026-12-08). Not run here."
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "battle-net",
+  "kind": "launcher",
+  "title": "Battle.net",
+  "renderer": "dxmt",
+  "steps": [
+   {
+    "type": "sync",
+    "sync": "none"
+   },
+   {
+    "type": "environment",
+    "name": "DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN",
+    "value": "1"
+   },
+   {
+    "type": "installer",
+    "url": "https://downloader.battle.net/download/getInstaller?os=win&installer=Battle.net-Setup.exe",
+    "sha256": null,
+    "arguments": [
+     "--lang=enUS",
+     "--installpath=C:\\Program Files (x86)\\Battle.net"
+    ],
+    "label": "Battle.net-Setup"
+   },
+   {
+    "type": "pin",
+    "pin": {
+     "id": "6B1F0D2A-0000-4000-8000-000000000001",
+     "name": "Battle.net",
+     "path": "Program Files (x86)/Battle.net/Battle.net Launcher.exe",
+     "arguments": [],
+     "environment": {}
+    }
+   },
+   {
+    "type": "note",
+    "text": "Installer runs unattended with the recipe's language and path arguments; the client then opens its login window, which renders fully (verified 2026-08-25 on engine sikarugir-10.0_6, the one CEF launcher that paints on this engine). Log in and game installs not yet exercised. The installer is a GUI (no silent mode): pick the install path and let it download the client. Battle.net's login is CEF-based like Steam's — keep sync: none. Historically the top-1 Whisky issue (54 comments); expect login f"
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "On the Wine 11 engines (x64-crossover26.3-r8 to r10) the login window opens but its browser area stays black, with only the frame, the settings gear and the language switch drawn",
+    "fix": "Use the Wine 10 engine the recipe asks for (x64-sikarugir10.0_6-r5, the one Highball bundles); Highball offers it before installing. The Wine 11 result is unconfirmed and not needed."
+   },
+   {
+    "symptom": "Client dies with an int3 inside libcef on a Wine 11 engine (reported highball#119 on x64-crossover26.3-r8, DXMT, Highball 0.9.12)",
+    "fix": "the recipe now sets DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN=1, which stops the crash on Wine 11, but the window is then black there (see above); the real fix is the Wine 10 engine"
+   },
+   {
+    "symptom": "Login window crash on submit",
+    "fix": "retry; keep sync none; disable hardware acceleration in Battle.net settings once in"
+   }
+  ],
+  "engine": "x64-sikarugir10.0_6-r5"
+ },
+ {
+  "id": "ea-app",
+  "kind": "launcher",
+  "title": "EA app",
+  "renderer": "dxmt",
+  "engine": "x64-crossover26.3-r15",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Asks for the Wine 11 engine r15 or newer since 2026-10-05 (was r4). The EA app's setup makes a directory link that only the Wine 11 engine creates; on the default Wine 10 engine the installer rolls back (INST-14-1627). Verified on r15: install, service, sign-in window."
+   },
+   {
+    "type": "sync",
+    "sync": "none"
+   },
+   {
+    "type": "environment",
+    "name": "DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN",
+    "value": "1"
+   },
+   {
+    "type": "installer",
+    "url": "https://origin-a.akamaihd.net/EA-Desktop-Client-Download/installer-releases/EAappInstaller.exe",
+    "sha256": null,
+    "arguments": [
+     "/passive",
+     "/norestart"
+    ],
+    "label": "EAappInstaller"
+   },
+   {
+    "type": "pin",
+    "pin": {
+     "id": "6B1F0D2A-0000-4000-8000-000000000004",
+     "name": "EA app",
+     "path": "Program Files/Electronic Arts/EA Desktop/EA Desktop/EADesktop.exe",
+     "arguments": [],
+     "environment": {
+      "DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN": "1"
+     },
+     "renderer": "dxmt"
+    }
+   },
+   {
+    "type": "note",
+    "text": "The EA app is a Qt/CEF hybrid and one of the flakiest launchers under Wine. The Sikarugir community runs it under D3DMetal (see LIVE4MINT/Sikarugir-EA-App-Mac). Expect background-service errors that can be dismissed."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "On the default Wine 10 engine the installer ends with 'Something went wrong' (INST-14-1603, INST-14-1627, or INST-14-112 with 13.841 on r30 in highball#861) and rolls everything back",
+    "fix": "install the EA app on the Wine 11 engine, which this recipe asks for; Play offers it (highball-db#318)"
+   },
+   {
+    "symptom": "Fresh environment on x64-crossover26.3-r10: the installer starts, logs 'Detect complete' in its own bootstrapper log, then sits with no window and no CPU (2026-09-18, seven minutes, screen unlocked)",
+    "fix": "none confirmed; retry on the engine the recipe asks for, and stop the environment if the installer shows nothing after a minute"
+   },
+   {
+    "symptom": "On the bundled Wine 10 engine the installer runs, then exits after ~2 minutes with nothing installed (MSI 1627, or 1603 once the service step is worked around).",
+    "fix": "Both work on the Wine 11 (CrossOver 26.3) engine, where the same installer completes and the service runs. From Highball 0.8.8, installing the EA app on an environment that runs Wine 10 offers that engine: a new environment on it (other programs untouched) or moving the current one."
+   },
+   {
+    "symptom": "The client window is a blank dark frame, or the app is 'not there' after a successful install.",
+    "fix": "the recipe sets the swapchain flag on the pin. The link is left to Wine since Highball 0.10.15: the Wine 11 engines follow their own 'EA Desktop?' stub and start the client through it. Don't make a Mac symlink there by hand, one beside the stub made an EA app repair delete files (highball-db#318)."
+   }
+  ]
+ },
+ {
+  "id": "rockstar",
+  "kind": "launcher",
+  "title": "Rockstar Games Launcher",
+  "renderer": "dxmt",
+  "engine": "x64-crossover26.3-r15",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Asks for the Wine 11 engine r15 or newer since 2026-10-03 (was r9). On r11 to r14 the Rockstar Games Launcher installer stops at once, and an environment already on an older revision is not moved on its own, so raising the pin makes Play offer the newest revision to those environments. Everything installed stays."
+   },
+   {
+    "type": "sync",
+    "sync": "none"
+   },
+   {
+    "type": "registry",
+    "key": "HKLM\\System\\CurrentControlSet\\Control",
+    "name": "ServicesPipeTimeout",
+    "valueType": "REG_SZ",
+    "data": "60000"
+   },
+   {
+    "type": "registry",
+    "key": "HKLM\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\Rockstar-Games-Launcher.exe",
+    "name": "GlobalFlag",
+    "valueType": "REG_DWORD",
+    "data": "16"
+   },
+   {
+    "type": "environment",
+    "name": "DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN",
+    "value": "1"
+   },
+   {
+    "type": "installer",
+    "url": "https://gamedownloads.rockstargames.com/public/installer/Rockstar-Games-Launcher.exe",
+    "sha256": null,
+    "arguments": [],
+    "label": "Rockstar-Launcher-Setup"
+   },
+   {
+    "type": "pin",
+    "pin": {
+     "id": "6B1F0D2A-0000-4000-8000-000000000006",
+     "name": "Rockstar Launcher",
+     "path": "Program Files/Rockstar Games/Launcher/Launcher.exe",
+     "arguments": [],
+     "environment": {},
+     "renderer": "dxvk"
+    }
+   },
+   {
+    "type": "note",
+    "text": "Second-most-reported broken launcher on Whisky's tracker (freezes on logo). The launcher needs the Social Club redistributable which its installer bundles. If it freezes on the logo, try renderer d3dmetal and winetricks vcrun2019."
+   },
+   {
+    "type": "note",
+    "text": "Needs Highball's Wine 11 engine (the CrossOver 26.3 tree, x64-crossover26.3-r5 or later): on the Wine 10 engine the launcher's embedded browser dies on a missing user32 export (IsWindowArranged) and the sign-in never shows. Highball offers the engine before installing; accepting it re-runs the Windows setup of the environment once. Verified 2026-09-05 on an M1 Pro, macOS 26.6.2, DXMT: the Sign In renders and is interactive."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "The 'Rockstar Games - Sign In' window opens but stays empty on the first launch right after installing; stopping the environment and launching again shows the sign-in",
+    "fix": "Highball 0.9.28 restarts the environment before a launch when its services would hand the program a different stack and nothing else is running. On older versions, Stop the environment (or quit the launcher from its tray icon) and press Play again."
+   },
+   {
+    "symptom": "Installer sticks forever at 'Preparing to Install...'; if bypassed, the launcher shows 'The Rockstar Games Launcher failed to initialize!'",
+    "fix": "none at the app level. Tracked upstream at Sikarugir-App/Sikarugir#258. Highball ships a fixed engine as soon as one exists."
+   },
+   {
+    "symptom": "Sign in or create account fails with 'Sorry, we are unable to handle your request at this time' and a code (#1.000.7 signing in, #1.500.7 creating an account)",
+    "fix": "Set the Mac's clock: System Settings > General > Date & Time, with 'Set time zone automatically using your current location' on. Then sign in again. If it still refuses, the account itself is fine on another device, so create or reset it at socialclub.rockstargames.com and retry. For the Turkey case, with the environment stopped, delete the seven UTC+3 zones listed before Turkey Standard Time (Ara"
+   },
+   {
+    "symptom": "On Wine 11 engines r11 to r14 the installer stops right after it starts with 'An error has occurred. Please make sure all instances of the Rockstar Games Launcher have been closed' and its language page stays blank (highball-db#272, 2026-10-02).",
+    "fix": "engine x64-crossover26.3-r15 (Highball 0.10.3): the installer reaches its language page with a clean log there."
+   }
+  ]
+ },
+ {
+  "id": "steam",
+  "kind": "launcher",
+  "title": "Steam",
+  "renderer": "dxmt",
+  "steps": [
+   {
+    "type": "note",
+    "text": "Steam's own CEF interface hangs under msync/esync, but GAMES gain ~40% frame rate from msync. Wine's sync mode is fixed when the prefix's wineserver starts, so: the bottle runs msync (games, silent -applaunch sessions), and the Steam UI pin carries WINEMSYNC=0/WINEESYNC=0 for its own cold starts. Highball's app restarts the wineserver when you open the Steam window. Verified 2026-08-24 on M1 Pro / macOS 14.6."
+   },
+   {
+    "type": "sync",
+    "sync": "msync"
+   },
+   {
+    "type": "installer",
+    "url": "https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe",
+    "sha256": null,
+    "arguments": [
+     "/S"
+    ],
+    "label": "SteamSetup",
+    "slow": "Steam's installer is quick, but its first launch afterwards downloads and unpacks the full client — 15 to 25 minutes that can look frozen. Let it finish; it resumes if it crashes."
+   },
+   {
+    "type": "pin",
+    "pin": {
+     "id": "0B5B2C6E-7B1E-4B9E-9C6E-5A1F3D2E1C01",
+     "name": "Steam",
+     "path": "Program Files (x86)/Steam/steam.exe",
+     "arguments": [],
+     "environment": {
+      "WINEMSYNC": "0",
+      "WINEESYNC": "0"
+     }
+    }
+   },
+   {
+    "type": "note",
+    "text": "First launch downloads the 64-bit client (~235 MB) and extracts it. Under WoW64 + Rosetta the 32-bit bootstrapper takes 15–25 minutes and may look frozen; let it finish. If it crashes with 'nested exception on signal stack', relaunch — it resumes."
+   },
+   {
+    "type": "note",
+    "text": "Leave Steam's Settings → Interface → 'GPU accelerated rendering in web views' on: with it off, Steam's window stays black on the Wine 11 engine (highball#282). If a game misbehaves with the Steam Overlay, turn the overlay off under Settings → In-Game."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Steam window opened after playing a game shows no UI",
+    "fix": "stop the bottle's processes first (the Highball app does this automatically)"
+   },
+   {
+    "symptom": "Login window never appears; webhelper.txt says 'killing unresponsive browser'",
+    "fix": "set bottle sync to none"
+   },
+   {
+    "symptom": "A brand-new client quits about three minutes after its first self-update, before you sign in, leaving an assert dump (BMainLoop appears to have stalled > 15 seconds / fatal stalled cross-thread pipe)",
+    "fix": "Press Play again. Once you reach the sign-in window and log in, the client stops doing this; it is only the very first post-update run that quits."
+   },
+   {
+    "symptom": "err:virtual:virtual_setup_exception nested exception on signal stack during first update",
+    "fix": "relaunch; the update resumes from package/"
+   },
+   {
+    "symptom": "Download stalls at ~215/235 MB",
+    "fix": "kill and relaunch; resumes"
+   },
+   {
+    "symptom": "'Steam Client Service' failed to start (GLE 126)",
+    "fix": "harmless for most games; needed only for some anti-cheat/driver installs"
+   }
+  ]
+ },
+ {
+  "id": "ubisoft-connect",
+  "kind": "launcher",
+  "title": "Ubisoft Connect",
+  "renderer": "dxmt",
+  "steps": [
+   {
+    "type": "sync",
+    "sync": "none"
+   },
+   {
+    "type": "environment",
+    "name": "DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN",
+    "value": "1"
+   },
+   {
+    "type": "installer",
+    "url": "https://static3.cdn.ubi.com/orbit/launcher_installer/UbisoftConnectInstaller.exe",
+    "sha256": null,
+    "arguments": [
+     "/S"
+    ],
+    "label": "UbisoftConnectInstaller"
+   },
+   {
+    "type": "pin",
+    "pin": {
+     "id": "6B1F0D2A-0000-4000-8000-000000000005",
+     "name": "Ubisoft Connect",
+     "path": "Program Files (x86)/Ubisoft/Ubisoft Game Launcher/UbisoftConnect.exe",
+     "arguments": [],
+     "environment": {
+      "WINE_SIMULATE_WRITECOPY": "1"
+     },
+     "renderer": "d3dmetal"
+    }
+   },
+   {
+    "type": "note",
+    "text": "NSIS installer accepts /S for silent install. Disable the in-game overlay in Connect settings — it injects into games and breaks under Wine."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "Launcher runs (tray icon, logs, game downloads via uplay links) but the window never paints. White under D3DMetal, DXMT and wined3d, black under DXVK.",
+    "fix": "none at the app level today. Works only in CrossOver 25.1+. Engine fix requested upstream at Sikarugir-App/Sikarugir#257; Highball will pick up a fixed engine as soon as one exists. Tracked in highball#15."
+   }
+  ]
+ },
+ {
+  "id": "concrt140-native",
+  "kind": "tweak",
+  "title": "Microsoft's Concurrency Runtime",
+  "requires": [],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "dlloverride",
+    "value": "concrt140=n,b"
+   },
+   {
+    "type": "note",
+    "text": "Loads Microsoft's concrt140.dll, which the Visual C++ runtime a game installs puts in system32, instead of the copy built into Wine. The Wine 11 engines up to r29 carry an older concrt140 whose concurrent_vector can hand a program an address before the memory behind it exists when several threads add to it at once; upstream Wine fixed it in May 2026. Forza Horizon 6's build of November 3, 2026 crashed on it within a minute of starting. Without a Microsoft copy in the environment Wine's own is us"
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "controller-sdl",
+  "kind": "tweak",
+  "title": "Controllers through SDL",
+  "requires": [],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "registry",
+    "key": "HKLM\\System\\CurrentControlSet\\Services\\winebus",
+    "name": "DisableHidraw",
+    "valueType": "REG_DWORD",
+    "data": "1"
+   },
+   {
+    "type": "registry",
+    "key": "HKLM\\System\\CurrentControlSet\\Services\\winebus",
+    "name": "Enable SDL",
+    "valueType": "REG_DWORD",
+    "data": "1"
+   },
+   {
+    "type": "note",
+    "text": "Wine's controller driver now sees gamepads through SDL only, instead of the Mac's raw HID path as well. Symptom this fixes when it applies, a controller that a game does not recognise or that shows up twice, or an Xbox controller over Bluetooth that does not rumble. Restart the environment after applying so the driver reloads. First reported working on Elden Ring by a user who set these two registry values by hand (highball-db#228). Until 2026-10-17 this tweak wrote them under HKCU\\Software\\Wine"
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "A DualSense gives no input in Unity games",
+    "fix": "Leave this tweak off for a DualSense or DualShock 4, which Wine already sends through the Mac's raw HID path"
+   }
+  ]
+ },
+ {
+  "id": "corefonts",
+  "kind": "tweak",
+  "title": "Microsoft core fonts",
+  "requires": [],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "winetricks",
+    "verbs": [
+     "corefonts"
+    ],
+    "slow": "Downloads Microsoft's free core fonts (Arial, Times New Roman, Verdana and the rest of the 1996 set) from SourceForge and installs them into the environment, about a minute."
+   },
+   {
+    "type": "note",
+    "text": "Microsoft core fonts installed (Arial, Andale Mono, Comic Sans, Courier New, Georgia, Impact, Times New Roman, Trebuchet, Verdana, Webdings). Games that ask Windows for Arial by name draw text with it instead of nothing. Symptom this fixes when it applies, menus and labels that come up blank while images render, seen in Unity games."
+   }
+  ],
+  "knownIssues": [],
+  "installedMarkers": [
+   {
+    "file": "windows/Fonts/arial.ttf"
+   }
+  ]
+ },
+ {
+  "id": "d3dx9",
+  "kind": "tweak",
+  "title": "Microsoft D3DX9 (Direct3D 9 helper libraries)",
+  "requires": [],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "winetricks",
+    "verbs": [
+     "d3dx9"
+    ],
+    "slow": "Downloads Microsoft's DirectX June 2010 redistributable (about 100 MB) and installs its d3dx9_24 to d3dx9_43 libraries into the environment, a few minutes."
+   },
+   {
+    "type": "note",
+    "text": "Microsoft's D3DX9 libraries are installed and preferred over Wine's own in this environment, 32-bit and 64-bit. Direct3D 9 games compile their shaders and load their textures through D3DX9, and where Wine's version falls short a part of the picture stays black whatever the graphics mode, since DXVK and Wine's own Direct3D both get the result from it. Every game in the environment that uses D3DX9 gets Microsoft's version, so install it only where a game needs it."
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "dotnet48",
+  "kind": "tweak",
+  "title": ".NET Framework 4.8",
+  "requires": [],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "winetricks",
+    "verbs": [
+     "dotnet48"
+    ],
+    "slow": "Installing .NET Framework 4.8 usually takes 20 to 40 minutes and looks idle for long stretches while Microsoft's compiler services run. That's normal — let it finish."
+   },
+   {
+    "type": "winver",
+    "winver": "win10"
+   },
+   {
+    "type": "note",
+    "text": ".NET Framework 4.8 installed. The install takes 20 to 40 minutes and looks idle for long stretches while Microsoft's compiler services run, that's normal. 32-bit .NET apps (like Assetto Corsa's launcher) work; 64-bit .NET apps may still crash, a known Wine limitation."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "64-bit .NET programs crash with CLR error 80131506",
+    "fix": "use the 32-bit version of the program where offered (Content Manager has a setting for it)"
+   }
+  ],
+  "installedMarkers": [
+   {
+    "file": "windows/Microsoft.NET/Framework/v4.0.30319/clr.dll"
+   }
+  ]
+ },
+ {
+  "id": "fakejapanese",
+  "kind": "tweak",
+  "title": "Japanese fonts",
+  "requires": [],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "winetricks",
+    "verbs": [
+     "fakejapanese"
+    ],
+    "slow": "Downloads Adobe's free Source Han Sans (one 100 MB font collection covering Japanese, Chinese and Korean) from GitHub and installs it into the environment, then points the Windows Japanese font names at it. A few minutes."
+   },
+   {
+    "type": "note",
+    "text": "Source Han Sans installed and registered as Meiryo, MS Gothic, MS PGothic, MS Mincho, MS PMincho, MS UI Gothic and Yu Gothic (and their Japanese names). Games that ask Windows for one of those draw Japanese text with it instead of boxes or nothing. Symptom this fixes when it applies, Japanese menus, names and chat that come up as blank squares while Latin text renders."
+   }
+  ],
+  "knownIssues": [],
+  "installedMarkers": [
+   {
+    "file": "windows/Fonts/sourcehansans.ttc"
+   }
+  ]
+ },
+ {
+  "id": "flight-controls-raw-hid",
+  "kind": "tweak",
+  "title": "Flight controls as on Windows",
+  "requires": [],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "registry",
+    "key": "HKLM\\System\\CurrentControlSet\\Services\\winebus\\Devices\\294b",
+    "name": "Hidraw",
+    "valueType": "REG_DWORD",
+    "data": "1"
+   },
+   {
+    "type": "note",
+    "text": "Wine's controller driver now reads Honeycomb flight controls (the Alpha yoke, the Bravo throttle quadrant, the Charlie pedals) directly, the way Windows does, with all their axes and buttons. Through SDL the Bravo, six levers and dozens of switches, came through as a gamepad, because Wine counts a device with six axes and at least 14 buttons as one (highball#397). It takes effect when the environment starts again. It does nothing while Controllers through SDL is on, since that tweak turns this p"
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "physx",
+  "kind": "tweak",
+  "title": "NVIDIA PhysX System Software (legacy PhysX 2.x)",
+  "requires": [],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "winetricks",
+    "verbs": [
+     "physx"
+    ],
+    "slow": "Downloads NVIDIA's PhysX System Software 9.23.1019 (28 MB) and installs it silently, a minute or two."
+   },
+   {
+    "type": "note",
+    "text": "NVIDIA's PhysX System Software is installed in this environment. Games built on PhysX 2.7 and 2.8 (2007 to 2011) ship only PhysXLoader.dll and load PhysXCore.dll from Program Files (x86)\\NVIDIA Corporation\\PhysX\\Engine\\v2.x, which this installs. Without it such a game can stop with its own fatal error right after starting (Bionic Commando Rearmed, highball#375, not yet confirmed). Newer PhysX games carry their runtime themselves and don't need it. PhysX runs on the CPU here."
+   }
+  ],
+  "installedMarkers": [
+   {
+    "file": "Program Files (x86)/NVIDIA Corporation/PhysX/Engine/v2.8.1/PhysXCore.dll"
+   }
+  ],
+  "knownIssues": []
+ },
+ {
+  "id": "vcrun2022",
+  "kind": "tweak",
+  "title": "Visual C++ runtimes (2015-2026)",
+  "requires": [],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\VC_redist.x64.exe",
+    "name": "Version",
+    "valueType": "REG_SZ",
+    "data": "win10"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\AppDefaults\\VC_redist.x86.exe",
+    "name": "Version",
+    "valueType": "REG_SZ",
+    "data": "win10"
+   },
+   {
+    "type": "installer",
+    "url": "https://download.visualstudio.microsoft.com/download/pr/ebdab8e5-1d7b-4d9f-a11b-cbb1720c3b12/843068991DAAA1F73AD9F6239BCE4D0F6A07A51F18C37EA2A867E9BECA71295C/VC_redist.x64.exe",
+    "sha256": "843068991daaa1f73ad9f6239bce4d0f6a07a51f18c37ea2a867e9beca71295c",
+    "arguments": [
+     "/install",
+     "/quiet",
+     "/norestart"
+    ],
+    "label": "VC++ 2015-2026 x64"
+   },
+   {
+    "type": "installer",
+    "url": "https://download.visualstudio.microsoft.com/download/pr/6ad63323-a427-4c58-8464-9f1f19f62359/F0BAB33A302B3CDB2E11113760D016F54FD3D2632C65BA7834FAC4F0ABD7F1A3/VC_redist.x86.exe",
+    "sha256": "f0bab33a302b3cdb2e11113760d016f54fd3d2632c65ba7834fac4f0abd7f1a3",
+    "arguments": [
+     "/install",
+     "/quiet",
+     "/norestart"
+    ],
+    "label": "VC++ 2015-2026 x86"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\DllOverrides",
+    "name": "concrt140",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\DllOverrides",
+    "name": "msvcp140",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\DllOverrides",
+    "name": "msvcp140_1",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\DllOverrides",
+    "name": "msvcp140_2",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\DllOverrides",
+    "name": "msvcp140_atomic_wait",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\DllOverrides",
+    "name": "msvcp140_codecvt_ids",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\DllOverrides",
+    "name": "vcamp140",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\DllOverrides",
+    "name": "vccorlib140",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\DllOverrides",
+    "name": "vcomp140",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\DllOverrides",
+    "name": "vcruntime140",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "registry",
+    "key": "HKCU\\Software\\Wine\\DllOverrides",
+    "name": "vcruntime140_1",
+    "valueType": "REG_SZ",
+    "data": "native,builtin"
+   },
+   {
+    "type": "note",
+    "text": "Visual C++ v14 runtimes 14.51.36247 (2015-2026) installed (both architectures) with native DLL overrides. Fixes 'Microsoft Visual C++ runtime' errors many games show at launch."
+   }
+  ],
+  "knownIssues": [
+   {
+    "symptom": "A game still reports a VC++ runtime error after installing",
+    "fix": "open a GitHub issue with the exact error text and the newest log"
+   },
+   {
+    "symptom": "A game built with newer tools says Visual C++ is missing although Windows components shows it installed",
+    "fix": "download aka.ms/vc14/vc_redist.x64.exe, open the environment, choose Run a Windows program and pick that file, then press Play again"
+   },
+   {
+    "symptom": "Install reported as failed with a number like 102, on a bottle where a game or another installer already added VC++",
+    "fix": "Fixed in Highball 0.7.15: benign installer exit codes are treated as success and the log records the real Windows code. Nothing to do, the runtimes are already there."
+   }
+  ],
+  "installedMarkers": [
+   {
+    "registry": "Software\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x64",
+    "value": "Installed",
+    "equals": "dword:00000001"
+   },
+   {
+    "registry": "Software\\\\Wow6432Node\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x64",
+    "value": "Installed",
+    "equals": "dword:00000001"
+   }
+  ]
+ },
+ {
+  "id": "xact",
+  "kind": "tweak",
+  "title": "Microsoft XAudio 2.7 and XACT (32-bit)",
+  "requires": [],
+  "renderer": null,
+  "steps": [
+   {
+    "type": "winetricks",
+    "verbs": [
+     "xact"
+    ],
+    "slow": "Downloads Microsoft's DirectX June 2010 redistributable (about 100 MB) and installs its XAudio 2.0 to 2.7, XACT and X3DAudio libraries into the environment, a few minutes."
+   },
+   {
+    "type": "note",
+    "text": "Microsoft's 32-bit XAudio 2.7 and XACT are installed and preferred over Wine's own in this environment. Some older 32-bit games play their sound through middleware that Wine's XAudio does not satisfy (CRI's ADX in Binary Domain, highball-db#345), and come out silent or broken without them. Every 32-bit game in the environment that uses XAudio 2.7 or older gets Microsoft's version, so install it only where a game needs it."
+   }
+  ],
+  "knownIssues": []
+ }
+]

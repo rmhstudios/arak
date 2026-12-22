@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "vendor/*"]
+exclude = ["vendor/LICENSE-MIT", "vendor/LICENSE-APACHE", "vendor/README.md"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/rmhstudios/arak"
+authors = ["RMH Studios"]
+
+[workspace.dependencies]
+anyhow = "1.0.100"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "process", "io-util"] }
+tokio-util = "0.7.17"
+tracing = "0.1.45"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "gzip", "query", "form", "rustls", "http2", "stream"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+# The app is small next to what it launches, so release builds spend the
+# compile time: whole-program LTO, one codegen unit, no unwinding tables.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Dependencies stay optimised in dev: hashing, unpacking and the UI are
+# unusably slow otherwise.
+[profile.dev.package."*"]
+opt-level = 2
+debug = "line-tables-only"

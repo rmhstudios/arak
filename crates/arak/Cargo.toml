@@ -1,0 +1,7 @@
+[package]
+name = "arak"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+arak-core = { path = "../arak-core" }
