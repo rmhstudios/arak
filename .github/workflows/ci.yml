@@ -31,8 +31,20 @@ jobs:
     env:
       HAS_ACCOUNT: ${{ secrets.STEAM_USERNAME != '' && secrets.STEAM_PASSWORD != '' && secrets.STEAM_SHARED_SECRET != '' }}
     steps:
-      - if: ${{ env.HAS_ACCOUNT != 'true' }}
-        run: echo "::notice title=Steam sign-in not tested::STEAM_USERNAME, STEAM_PASSWORD and STEAM_SHARED_SECRET are not all set"
+      # Names only. GitHub shows variables in the open, so a password saved as
+      # one has to go.
+      - name: Look for the account
+        env:
+          MISSING: ${{ secrets.STEAM_USERNAME == '' && 'STEAM_USERNAME' || '' }} ${{ secrets.STEAM_PASSWORD == '' && 'STEAM_PASSWORD' || '' }} ${{ secrets.STEAM_SHARED_SECRET == '' && 'STEAM_SHARED_SECRET' || '' }}
+          EXPOSED: ${{ vars.STEAM_PASSWORD != '' && 'STEAM_PASSWORD' || '' }} ${{ vars.STEAM_SHARED_SECRET != '' && 'STEAM_SHARED_SECRET' || '' }}
+        run: |
+          if [ -n "${EXPOSED// }" ]; then
+            echo "::error title=Not secret::Saved as variables, which GitHub does not hide: $EXPOSED. Delete them, change the password, and add them as secrets"
+            exit 1
+          fi
+          if [ -n "${MISSING// }" ]; then
+            echo "::notice title=Steam sign-in not tested::These secrets are not set: $MISSING"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ env.HAS_ACCOUNT == 'true' }}
         with:
