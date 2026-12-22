@@ -25,6 +25,13 @@ on:
         required: false
       APPLE_APP_PASSWORD:
         required: false
+      STEAM_USERNAME:
+        description: With the next two and `try`, a test account that installs and plays a free game
+        required: false
+      STEAM_PASSWORD:
+        required: false
+      STEAM_SHARED_SECRET:
+        required: false
 
 permissions:
   contents: read
@@ -43,7 +50,7 @@ jobs:
           persist-credentials: false
       # The version is in rust-toolchain.toml.
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
@@ -51,16 +58,17 @@ jobs:
   app:
     name: App for Apple silicon
     runs-on: macos-latest
-    timeout-minutes: 75
+    timeout-minutes: 110
     env:
       HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
+      HAS_STEAM: ${{ inputs.try && secrets.STEAM_USERNAME != '' && secrets.STEAM_PASSWORD != '' && secrets.STEAM_SHARED_SECRET != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The version is in rust-toolchain.toml.
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: app
       # The Mac has code of its own that the Linux job never sees.
@@ -179,3 +187,29 @@ jobs:
             arak-data/logs
           if-no-files-found: ignore
           retention-days: 7
+
+      # On trial: does a real game run on GitHub's Mac? It cannot fail the job
+      # yet. What it saw can name the account, so that part is encrypted. It
+      # comes after the upload above, which anyone can read.
+      - name: Play a game (trial)
+        if: ${{ !cancelled() && env.HAS_STEAM == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 60
+        env:
+          PRIVATE: ${{ github.workspace }}/play/private
+          STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
+          STEAM_PASSWORD: ${{ secrets.STEAM_PASSWORD }}
+          STEAM_SHARED_SECRET: ${{ secrets.STEAM_SHARED_SECRET }}
+        run: .github/play/play.sh
+      - name: Encrypt what it saw
+        if: ${{ !cancelled() && env.HAS_STEAM == 'true' }}
+        run: |
+          tar -czf - -C play private \
+            | openssl cms -encrypt -binary -aes256 -outform DER -out play/seen.cms .github/play/cert.pem
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && env.HAS_STEAM == 'true' }}
+        with:
+          name: play
+          path: play/seen.cms
+          if-no-files-found: ignore
+          retention-days: 3

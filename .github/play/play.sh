@@ -14,6 +14,8 @@ game=1289310 # Helltaker: free, 350 MB, Direct3D 11
 key=steam:$game
 steam="$ARAK_HOME/bottles/Main/prefix/drive_c/Program Files (x86)/Steam"
 hand=$PRIVATE/../hand
+# The sign-in has to outlive each command here, so the keychain is needed.
+unset ARAK_NO_KEYCHAIN
 failed=0
 mkdir -p "$PRIVATE"
 
