@@ -57,7 +57,9 @@ jobs:
 
   app:
     name: App for Apple silicon
-    runs-on: macos-latest
+    # GitHub often has no Mac to give and drops the job. Every second attempt
+    # at a pull request asks for the older system, in case those are free.
+    runs-on: ${{ inputs.try && contains(fromJSON('["2", "4", "6", "8", "10", "12", "14", "16", "18", "20"]'), format('{0}', github.run_attempt)) && 'macos-15' || 'macos-latest' }}
     timeout-minutes: 110
     env:
       HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
