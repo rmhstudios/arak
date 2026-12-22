@@ -8,6 +8,10 @@ on:
         description: Version the app reports
         type: string
         required: true
+      try:
+        description: Also install the engine on the Mac and run Windows programs with the app
+        type: boolean
+        default: false
     secrets:
       MACOS_CERTIFICATE:
         description: Developer ID certificate as base64 PKCS#12. Without it the app is signed ad hoc
@@ -47,6 +51,7 @@ jobs:
   app:
     name: App for Apple silicon
     runs-on: macos-latest
+    timeout-minutes: 75
     env:
       HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
     steps:
@@ -116,3 +121,61 @@ jobs:
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+
+      # The part no unit test covers: the packed app and the real engine, under
+      # Rosetta. It shares the build's Mac because those can be hard to get.
+      - name: Unpack the app
+        if: ${{ inputs.try }}
+        run: |
+          mkdir "$RUNNER_TEMP/try"
+          ditto -x -k dist/Arak-macos-arm64.zip "$RUNNER_TEMP/try"
+          echo "$RUNNER_TEMP/try/Arak.app/Contents/MacOS" >> "$GITHUB_PATH"
+          echo "ARAK_HOME=$PWD/arak-data" >> "$GITHUB_ENV"
+          echo "ARAK_NO_KEYCHAIN=1" >> "$GITHUB_ENV"
+      - name: First run
+        if: ${{ inputs.try }}
+        run: |
+          arak setup
+          arak status
+          arak bottle list
+      - name: A Windows command
+        if: ${{ inputs.try }}
+        run: |
+          arak run cmd /c ver | tee ver.txt
+          grep -q 'Microsoft Windows' ver.txt
+      - name: Install the Windows Steam client
+        if: ${{ inputs.try }}
+        run: |
+          arak component install steam
+          test -f "$ARAK_HOME/bottles/Main/prefix/drive_c/Program Files (x86)/Steam/steam.exe"
+      # winetricks unpacks these with Arak's stand-in for cabextract.
+      - name: Install fonts through winetricks
+        if: ${{ inputs.try }}
+        run: |
+          arak component install corefonts
+          test -f "$ARAK_HOME/bottles/Main/prefix/drive_c/windows/Fonts/arial.ttf"
+      - name: Pictures of the app
+        if: ${{ inputs.try }}
+        run: |
+          mkdir pictures
+          for page in library stores bottles settings; do
+            arak --page $page & app=$!
+            sleep 8
+            kill -0 $app
+            screencapture -x "pictures/$page.png"
+            kill $app
+            wait $app || true
+          done
+          ARAK_HOME=$RUNNER_TEMP/new arak & app=$!
+          sleep 8
+          screencapture -x pictures/setup.png
+          kill $app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && inputs.try }}
+        with:
+          name: engine-run
+          path: |
+            pictures
+            arak-data/logs
+          if-no-files-found: ignore
+          retention-days: 7
