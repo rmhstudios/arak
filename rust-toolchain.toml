@@ -1,0 +1,6 @@
+# Pinned, so a new Rust with new lints never holds up a release. Raise it on purpose.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy", "rustfmt"]
+targets = ["aarch64-apple-darwin"]
+profile = "minimal"

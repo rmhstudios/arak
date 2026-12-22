@@ -19,7 +19,6 @@ tracing.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 clap = { version = "4.6", features = ["derive"] }
-egui_extras = { version = "0.38.1", default-features = false, features = ["image"] }
 hex = "0.4.3"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 qrcode = { version = "0.15.0", default-features = false }

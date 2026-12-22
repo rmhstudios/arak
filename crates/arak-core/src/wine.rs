@@ -91,8 +91,9 @@ impl Runner {
         let missing = self.engine.missing_files();
         ensure!(
             missing.is_empty(),
-            "the engine is damaged ({} missing). Reinstall it in Settings",
-            missing.join(", ")
+            "the engine is damaged ({} of its files are missing, such as {}). Remove and install it again in Settings",
+            missing.len(),
+            missing[0]
         );
         ensure!(
             !self.engine.manifest.needs_rosetta() || system::rosetta_ready(),

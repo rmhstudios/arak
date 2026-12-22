@@ -111,8 +111,10 @@ impl<'a> Reader<'a> {
         if length < 0 {
             let bytes = self.take((length.unsigned_abs() as usize).saturating_mul(2))?;
             let units: Vec<u16> = bytes
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_le_bytes(*c))
                 .collect();
             Ok(String::from_utf16_lossy(&units)
                 .trim_end_matches('\0')
