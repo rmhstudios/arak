@@ -472,15 +472,17 @@ impl Runner {
         let path = |p: PathBuf| p.to_string_lossy().into_owned();
         env.insert("ARAK_WINE".into(), path(self.engine.wine()));
         env.insert("ARAK_WINESERVER".into(), path(self.engine.wineserver()));
-        for (key, tool) in [
-            ("WINE", "wine"),
-            ("WINE_BIN", "wine"),
-            ("WINESERVER", "wineserver"),
-            ("WINESERVER_BIN", "wineserver"),
+        // Everything runs through the wrappers. The `_BIN` ones are only looked
+        // at, to learn what kind of Wine this is, so they name the programs.
+        for (key, file) in [
+            ("WINE", tools.join("wine")),
+            ("WINE64", tools.join("wine")),
+            ("WINESERVER", tools.join("wineserver")),
+            ("WINE_BIN", self.engine.wine()),
+            ("WINESERVER_BIN", self.engine.wineserver()),
         ] {
-            env.insert(key.into(), path(tools.join(tool)));
+            env.insert(key.into(), path(file));
         }
-        env.insert("WINE_BINDIR".into(), path(tools.clone()));
         env.insert(
             "PATH".into(),
             format!(
@@ -529,17 +531,23 @@ impl Runner {
     }
 
     /// A folder of small tools for winetricks: Wine with its library paths,
-    /// and `cabextract`, which macOS does not have and Arak does itself.
+    /// `cabextract`, which macOS does not have and Arak does itself, and
+    /// `lipo`, which on a Mac without developer tools asks to install them.
+    /// winetricks only uses it to learn what Wine was built for.
     fn tool_shims(&self) -> anyhow::Result<PathBuf> {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = self.paths.tools();
         std::fs::create_dir_all(&dir)?;
         let restore = "export DYLD_FALLBACK_LIBRARY_PATH=\"$ARAK_DYLD_FALLBACK_LIBRARY_PATH\"\n\
                        export DYLD_FALLBACK_FRAMEWORK_PATH=\"$ARAK_DYLD_FALLBACK_FRAMEWORK_PATH\"\n";
-        for (name, variable) in [("wine", "ARAK_WINE"), ("wineserver", "ARAK_WINESERVER")] {
+        let wrap = |variable| format!("{restore}exec \"${variable}\" \"$@\"");
+        for (name, script) in [
+            ("wine", wrap("ARAK_WINE")),
+            ("wineserver", wrap("ARAK_WINESERVER")),
+            ("lipo", "echo x86_64".to_owned()),
+        ] {
             let file = dir.join(name);
-            let text = format!("#!/bin/sh\n{restore}exec \"${variable}\" \"$@\"\n");
-            crate::paths::write_atomic(&file, text.as_bytes(), false)?;
+            crate::paths::write_atomic(&file, format!("#!/bin/sh\n{script}\n").as_bytes(), false)?;
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))?;
         }
         crate::engine::symlink(&std::env::current_exe()?, &dir.join("cabextract"))?;
@@ -642,6 +650,28 @@ mod tests {
             b"hi"
         );
         assert_eq!(recipe.wanted_renderer(), Some(Renderer::D3dmetal));
+    }
+
+    #[tokio::test]
+    async fn winetricks_finds_its_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = crate::wine::tests::scripted(dir.path(), "echo \"wine $1\"");
+        let script = r#"
+            set -e
+            test "$1 $2" = "--unattended corefonts"
+            test "$("$WINE" a) $("$WINE64" b)" = "wine a wine b"
+            "$WINESERVER" -w
+            test "$WINE_BIN" = "$ARAK_WINE" && test "$WINESERVER_BIN" = "$ARAK_WINESERVER"
+            test "$(lipo -archs "$WINE_BIN")" = x86_64
+            command -v cabextract
+        "#;
+        std::fs::create_dir_all(runner.engine.winetricks().parent().unwrap()).unwrap();
+        std::fs::write(runner.engine.winetricks(), script).unwrap();
+        let verbs = |v: &str| vec![v.to_owned()];
+        let task = Task::detached();
+        runner.winetricks(&verbs("corefonts"), &task).await.unwrap();
+        assert!(runner.winetricks(&verbs("other"), &task).await.is_err());
+        assert!(runner.winetricks(&verbs("a b"), &task).await.is_err());
     }
 
     #[test]

@@ -150,12 +150,12 @@ jobs:
           test -f "$ARAK_HOME/bottles/Main/prefix/drive_c/Program Files (x86)/Steam/steam.exe"
       # winetricks unpacks these with Arak's stand-in for cabextract.
       - name: Install fonts through winetricks
-        if: ${{ inputs.try }}
+        if: ${{ !cancelled() && inputs.try }}
         run: |
           arak component install corefonts
           test -f "$ARAK_HOME/bottles/Main/prefix/drive_c/windows/Fonts/arial.ttf"
       - name: Pictures of the app
-        if: ${{ inputs.try }}
+        if: ${{ !cancelled() && inputs.try }}
         run: |
           mkdir pictures
           for page in library stores bottles settings; do
