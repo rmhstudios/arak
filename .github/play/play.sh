@@ -109,7 +109,7 @@ arak setup > "$PRIVATE/setup.txt" 2>&1
 result "set up Arak" $?
 
 ok=1
-for _ in 1 2; do
+for _ in 1 2 3 4; do
   if printf '%s\n%s\n' "$password" "$(new_code)" \
     | arak login steam --account "$username" > "$PRIVATE/login.txt" 2>&1; then
     ok=0
