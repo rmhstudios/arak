@@ -200,7 +200,7 @@ impl Runner {
         let (major, minor) = system::macos_version();
         let mut out = format!(
             "# arak {} engine={} macos={major}.{minor} renderer={} sync={}\n# wine {}\n",
-            env!("CARGO_PKG_VERSION"),
+            crate::update::VERSION,
             self.engine.id(),
             renderer.id(),
             Sync::of(env).id(),

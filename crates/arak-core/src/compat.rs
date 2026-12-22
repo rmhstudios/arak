@@ -205,7 +205,7 @@ impl Database {
                 s if s.starts_with("blocked") => Verdict::Blocked,
                 _ => Verdict::Unknown,
             };
-            report.text = g.notes.clone();
+            report.text = whole_words(&g.notes);
             report.renderer = g.renderer.as_deref().and_then(Renderer::from_id);
             report.launch_args = g.launch_args.clone();
             report.native_vulkan = g.native_vulkan;
@@ -237,6 +237,19 @@ impl Database {
     }
 }
 
+/// Long notes were cut to a length in the database. Ends them on a word.
+fn whole_words(text: &str) -> String {
+    let text = text.trim();
+    if text.chars().count() < 390 || text.ends_with(['.', '!', ')', '…']) {
+        return text.to_owned();
+    }
+    let end = text.rfind(char::is_whitespace).unwrap_or(text.len());
+    format!(
+        "{}…",
+        text[..end].trim_end_matches([' ', ',', ';', ':', '('])
+    )
+}
+
 /// Fetches a newer database when the copy here is a week old.
 pub async fn refresh(paths: &Paths, http: &reqwest::Client) -> anyhow::Result<bool> {
     let file = paths.home.join("compat.json");
@@ -263,6 +276,13 @@ pub async fn refresh(paths: &Paths, http: &reqwest::Client) -> anyhow::Result<bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_notes_end_on_a_word() {
+        assert_eq!(whole_words("Runs fine"), "Runs fine");
+        let cut = whole_words(&format!("{}launcher); Ste", "word ".repeat(90)));
+        assert!(cut.ends_with("word launcher)…"), "{cut}");
+    }
 
     #[test]
     fn looks_games_up() {

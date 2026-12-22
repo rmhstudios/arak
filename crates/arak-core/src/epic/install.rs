@@ -403,8 +403,11 @@ mod tests {
         out
     }
 
+    /// `(chunk, offset, size)`
+    type Slice = (u32, u32, u32);
+
     /// Builds a manifest whose chunk `n` is `chunks[n - 1]`.
-    fn build(chunks: &[Vec<u8>], files: &[(&str, &[(u32, u32, u32)])]) -> Manifest {
+    fn build(chunks: &[Vec<u8>], files: &[(&str, &[Slice])]) -> Manifest {
         let mut m = Manifest {
             feature_level: 18,
             ..Manifest::default()

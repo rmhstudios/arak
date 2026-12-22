@@ -10,4 +10,4 @@ object IDs, which Cargo's git dependencies cannot fetch yet. Once Cargo can,
 replace these folders with a git dependency.
 
 Changes from upstream: the device name shown in Steam's "authorised devices"
-list says Arak, and `Cargo.toml` metadata is spelled out instead of inherited.
+list and to its servers says Arak, and `Cargo.toml` metadata is spelled out instead of inherited.

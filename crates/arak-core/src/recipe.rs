@@ -128,6 +128,32 @@ impl Recipe {
         })
     }
 
+    /// One line on what a launcher or component is for.
+    pub fn summary(&self) -> &'static str {
+        match self.id.as_str() {
+            "steam" => "Games you own on Steam start through it.",
+            "battle-net" => "For Blizzard's games. Its installer asks where to go.",
+            "ea-app" => {
+                "For EA's games, including those bought on Steam and Epic. The least reliable of these."
+            }
+            "rockstar" => "For Grand Theft Auto and Red Dead Redemption. It can stop on its logo.",
+            "ubisoft-connect" => "For Ubisoft's games. Turn its overlay off in its settings.",
+            "vcrun2022" => "Fixes “Visual C++ runtime” errors when a game starts.",
+            "dotnet48" => "For launchers and tools built on .NET. Takes 20 to 40 minutes.",
+            "corefonts" => "Fixes menus that show no text.",
+            "fakejapanese" => "Fixes Japanese text that shows as boxes.",
+            "d3dx9" => "Fixes black or missing parts in Direct3D 9 games.",
+            "xact" => "Fixes silence in some older games.",
+            "physx" => "For games from 2007 to 2011 that stop without it.",
+            "concrt140-native" => "Fixes crashes in a few recent games, such as Forza Horizon 6.",
+            "controller-sdl" => "Fixes a controller that shows up twice, or does not rumble.",
+            "flight-controls-raw-hid" => {
+                "Reads Honeycomb yokes, throttles and pedals as Windows does."
+            }
+            _ => "",
+        }
+    }
+
     /// Components the game does not work without. Launchers it lists only say
     /// where the game comes from.
     fn components(&self) -> impl Iterator<Item = &'static Recipe> {
@@ -535,6 +561,13 @@ fn clear_builtin_mark(data: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn everything_offered_says_what_it_is_for() {
+        for r in components().chain(launchers()) {
+            assert!(!r.summary().is_empty(), "{} has no summary", r.id);
+        }
+    }
     use crate::engine::Manifest;
 
     #[test]

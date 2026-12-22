@@ -9,7 +9,11 @@ use crate::download;
 use crate::paths::Paths;
 use crate::task::Task;
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Releases are numbered by the workflow that builds them.
+pub const VERSION: &str = match option_env!("ARAK_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 const LATEST: &str = "https://api.github.com/repos/rmhstudios/arak/releases/latest";
 const ARCHIVE: &str = "Arak-macos-arm64.zip";
 const SUMS: &str = "SHA256SUMS";

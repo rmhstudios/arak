@@ -23,11 +23,13 @@ use crate::task::Task;
 const SEGMENT: u64 = 8 * 1024 * 1024;
 const CONNECTIONS: usize = 8;
 const ATTEMPTS: u32 = 5;
+/// Offsets and checksums are of the file itself, not a compressed form of it.
+const IDENTITY: &str = "identity";
 
 /// The HTTP client everything shares: pooled, HTTP/2, rustls.
 pub fn http_client() -> anyhow::Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
-        .user_agent(concat!("Arak/", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("Arak/{}", crate::update::VERSION))
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(30))
         .pool_max_idle_per_host(CONNECTIONS)
@@ -92,6 +94,7 @@ async fn download(
     // One byte tells us the length and whether the server does ranges.
     let probe = http
         .get(url)
+        .header(header::ACCEPT_ENCODING, IDENTITY)
         .header(header::RANGE, "bytes=0-0")
         .send()
         .await?
@@ -187,6 +190,7 @@ async fn segment(
         let result: anyhow::Result<()> = async {
             let response = http
                 .get(target)
+                .header(header::ACCEPT_ENCODING, IDENTITY)
                 .header(
                     header::RANGE,
                     format!("bytes={}-{}", start + written, start + len - 1),
@@ -237,7 +241,12 @@ async fn whole(
     task: &Task,
 ) -> anyhow::Result<()> {
     use tokio::io::AsyncWriteExt as _;
-    let response = http.get(url).send().await?.error_for_status()?;
+    let response = http
+        .get(url)
+        .header(header::ACCEPT_ENCODING, IDENTITY)
+        .send()
+        .await?
+        .error_for_status()?;
     task.set_total(response.content_length().unwrap_or(0));
     let mut file = tokio::fs::File::create(part).await?;
     let mut body = response.bytes_stream();

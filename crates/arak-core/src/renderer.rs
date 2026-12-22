@@ -107,7 +107,7 @@ impl Renderer {
         match self.availability(engine, macos) {
             Availability::Available => None,
             Availability::NeedsLicence => Some(format!(
-                "{} needs you to accept Apple's Game Porting Toolkit licence first (Settings, Graphics)",
+                "{} needs you to accept Apple's Game Porting Toolkit licence first (Settings, Engines)",
                 self.label()
             )),
             Availability::NeedsMacOs(v) => {

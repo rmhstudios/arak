@@ -1,7 +1,36 @@
 [package]
 name = "arak"
+description = "Windows games on Apple silicon: Steam, Epic and your own, in one native app"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
 [dependencies]
 arak-core = { path = "../arak-core" }
+anyhow.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+clap = { version = "4.6", features = ["derive"] }
+egui_extras = { version = "0.38.1", default-features = false, features = ["image"] }
+hex = "0.4.3"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+qrcode = { version = "0.15.0", default-features = false }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+sha1 = "0.11.0"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "wgpu", "clipboard", "links"] }
+wry = "0.58"
+
+# Development only: the app is for the Mac, but its interface runs anywhere.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "glow", "wayland", "x11", "clipboard", "links"] }
