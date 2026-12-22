@@ -57,8 +57,8 @@ jobs:
 
   app:
     name: App for Apple silicon
-    # Not macos-latest: GitHub often has none of those to give and drops the job.
-    runs-on: macos-15
+    # The same as STEArMh.
+    runs-on: macos-latest
     timeout-minutes: 110
     env:
       HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
@@ -71,7 +71,7 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: macos-15
+          key: app
       # The Mac has code of its own that the Linux job never sees.
       - run: cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast --target aarch64-apple-darwin
