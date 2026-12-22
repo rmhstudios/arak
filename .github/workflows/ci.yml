@@ -28,12 +28,15 @@ jobs:
     concurrency:
       group: steam-account
       cancel-in-progress: false
+    outputs:
+      account: ${{ steps.look.outputs.account }}
     env:
       HAS_ACCOUNT: ${{ secrets.STEAM_USERNAME != '' && secrets.STEAM_PASSWORD != '' && secrets.STEAM_SHARED_SECRET != '' }}
     steps:
       # Names only. GitHub shows variables in the open, so a password saved as
       # one has to go.
       - name: Look for the account
+        id: look
         env:
           MISSING: ${{ secrets.STEAM_USERNAME == '' && 'STEAM_USERNAME' || '' }} ${{ secrets.STEAM_PASSWORD == '' && 'STEAM_PASSWORD' || '' }} ${{ secrets.STEAM_SHARED_SECRET == '' && 'STEAM_SHARED_SECRET' || '' }}
           EXPOSED: ${{ vars.STEAM_PASSWORD != '' && 'STEAM_PASSWORD' || '' }} ${{ vars.STEAM_SHARED_SECRET != '' && 'STEAM_SHARED_SECRET' || '' }}
@@ -45,6 +48,7 @@ jobs:
           if [ -n "${MISSING// }" ]; then
             echo "::notice title=Steam sign-in not tested::These secrets are not set: $MISSING"
           fi
+          echo "account=$HAS_ACCOUNT" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ env.HAS_ACCOUNT == 'true' }}
         with:
@@ -60,3 +64,45 @@ jobs:
           ARAK_TEST_STEAM_PASSWORD: ${{ secrets.STEAM_PASSWORD }}
           ARAK_TEST_STEAM_SHARED_SECRET: ${{ secrets.STEAM_SHARED_SECRET }}
         run: cargo test --package arak-core --lib --locked -- --ignored --exact --nocapture steam::tests::steam_account_live
+
+  # On trial: does a real game run on GitHub's Mac? It cannot fail the pull
+  # request yet. What it saw can name the account, so that part is encrypted.
+  play:
+    name: Play a game (trial)
+    needs: steam
+    if: ${{ needs.steam.outputs.account == 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 75
+    continue-on-error: true
+    concurrency:
+      group: steam-account
+      cancel-in-progress: false
+    env:
+      ARAK_HOME: ${{ github.workspace }}/arak-data
+      PRIVATE: ${{ github.workspace }}/play/private
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install
+          cargo build --release --locked --package arak
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
+      - name: Play
+        env:
+          STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
+          STEAM_PASSWORD: ${{ secrets.STEAM_PASSWORD }}
+          STEAM_SHARED_SECRET: ${{ secrets.STEAM_SHARED_SECRET }}
+        run: .github/play/play.sh
+      - name: Encrypt what it saw
+        if: ${{ always() }}
+        run: |
+          tar -czf - -C play private \
+            | openssl cms -encrypt -binary -aes256 -outform DER -out play/seen.cms .github/play/cert.pem
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: play
+          path: play/seen.cms
+          if-no-files-found: ignore
+          retention-days: 3

@@ -502,6 +502,19 @@ impl Core {
         }
     }
 
+    /// Adds a game that is free on Steam to the library.
+    pub async fn claim_steam_game(&self, app_id: u32) -> anyhow::Result<Game> {
+        let account = self
+            .settings()
+            .steam_account
+            .context("sign in to Steam first")?;
+        self.steam.claim(&account, app_id).await?;
+        self.games()
+            .into_iter()
+            .find(|g| g.source == Source::Steam && g.steam_id == Some(app_id))
+            .context("the game did not appear in the library")
+    }
+
     pub async fn uninstall(&self, game: &Game) -> anyhow::Result<()> {
         ensure!(game.installed, "{} is not installed", game.title);
         if let Some(dir) = &game.dir

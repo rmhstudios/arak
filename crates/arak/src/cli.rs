@@ -61,7 +61,8 @@ pub enum Command {
     },
     /// Download and install a game, or update it
     Install {
-        /// A key from `arak library`, a Steam app id, or a title
+        /// A key from `arak library`, a Steam app id, or a title. The app id of
+        /// a free Steam game also adds it to your account
         game: String,
         #[arg(long)]
         bottle: Option<String>,
@@ -365,7 +366,12 @@ pub async fn run(core: Core, command: Command) -> anyhow::Result<ExitCode> {
             library(&core, filter.as_deref(), installed, json)?;
         }
         Command::Install { game, bottle } => {
-            let game = find(&core, &game)?;
+            let game = match (find(&core, &game), game.parse()) {
+                (Ok(game), _) => game,
+                // Not in the library, but it may be free.
+                (Err(_), Ok(id)) => core.claim_steam_game(id).await?,
+                (Err(e), Err(_)) => return Err(e),
+            };
             let bottle = bottle_or(bottle);
             let task = terminal_task(&game.title);
             core.install(&game, &bottle, false, &task).await?;

@@ -337,12 +337,19 @@ pub fn redact(command: &[String]) -> Vec<String> {
         "-token=",
         "-password=",
     ];
+    // Steam takes an account name and a password after `-login`.
+    let login = command
+        .iter()
+        .position(|a| a.eq_ignore_ascii_case("-login"))
+        .map_or(command.len(), |i| i + 1);
     command
         .iter()
-        .map(|a| {
+        .enumerate()
+        .map(|(i, a)| {
             let lower = a.to_lowercase();
             match SECRET.iter().find(|p| lower.starts_with(**p)) {
                 Some(p) => format!("{}[hidden]", &a[..p.len()]),
+                None if i >= login && (i < login + 2 || !a.starts_with('-')) => "[hidden]".into(),
                 None => a.clone(),
             }
         })
@@ -883,6 +890,25 @@ pub(crate) mod tests {
         let log = std::fs::read_to_string(&outcome.log).unwrap();
         assert!(log.contains("renderer=dxmt") && log.contains("-AUTH_PASSWORD=[hidden]"));
         assert!(!log.contains("secret"));
+    }
+
+    #[test]
+    fn redacts_steam_logins() {
+        let line = |a: &[&str]| redact(&a.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>());
+        assert_eq!(
+            line(&["steam.exe", "-silent", "-login", "me", "pass", "-tcp"]),
+            [
+                "steam.exe",
+                "-silent",
+                "-login",
+                "[hidden]",
+                "[hidden]",
+                "-tcp"
+            ]
+        );
+        // A password may start with anything.
+        assert_eq!(line(&["a.exe", "-login", "me", "-p"])[3], "[hidden]");
+        assert_eq!(line(&["game.exe", "map", "-x"]), ["game.exe", "map", "-x"]);
     }
 
     #[tokio::test]

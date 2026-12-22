@@ -225,6 +225,30 @@ impl Steam {
         Ok(games)
     }
 
+    /// Adds a game that costs nothing to the account, as Play does in Steam's
+    /// store.
+    pub async fn claim(&self, account: &str, app_id: u32) -> anyhow::Result<()> {
+        let client = self.client(account).await?;
+        let granted = client.request_free_license(&[app_id]).await?;
+        let mut games = self.refresh(account).await?;
+        if games.iter().any(|g| g.app_id == app_id) {
+            return Ok(());
+        }
+        ensure!(
+            granted.contains(&app_id),
+            "Steam has no free game {app_id} for this account"
+        );
+        // Steam lists some free games only once they have been played.
+        let info = client.app_info(&[app_id]).await?;
+        let name = info.get(&app_id).and_then(|kv| kv.str("common/name"));
+        games.push(Owned {
+            app_id,
+            name: name.map_or_else(|| app_id.to_string(), str::to_owned),
+            ..Owned::default()
+        });
+        write_json(&self.library_file(), &games)
+    }
+
     /// Which of these installs have a newer public build.
     pub async fn updates(
         &self,
