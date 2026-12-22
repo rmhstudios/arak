@@ -23,11 +23,16 @@ plutil -lint -s "$app/Contents/Info.plist"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/Arak.iconset"
+# At 32 pixels and less the lines in the petals only blur, so those sizes have
+# a drawing without them.
+icon() {
+  local source=icon-1024.png
+  if [ "$1" -le 32 ]; then source=icon-small-1024.png; fi
+  sips -z "$1" "$1" "$here/$source" --out "$work/Arak.iconset/icon_$2.png" > /dev/null
+}
 for size in 16 32 128 256 512; do
-  sips -z $size $size "$here/icon-1024.png" \
-    --out "$work/Arak.iconset/icon_${size}x${size}.png" > /dev/null
-  sips -z $((size * 2)) $((size * 2)) "$here/icon-1024.png" \
-    --out "$work/Arak.iconset/icon_${size}x${size}@2x.png" > /dev/null
+  icon $size ${size}x${size}
+  icon $((size * 2)) ${size}x${size}@2x
 done
 iconutil -c icns "$work/Arak.iconset" -o "$app/Contents/Resources/Arak.icns"
 

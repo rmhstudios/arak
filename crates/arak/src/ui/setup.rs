@@ -68,7 +68,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
     let ui = &mut child;
     let (r, _) = ui.allocate_exact_size(vec2(32.0, 32.0), egui::Sense::hover());
-    mark(ui.painter(), r.center(), 16.0);
+    mark(ui.painter(), r.center(), 18.0);
     ui.add_space(14.0);
     widgets::display(ui, "Windows games,\non your Mac.", 46.0);
     ui.add_space(4.0);

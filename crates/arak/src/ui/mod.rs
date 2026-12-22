@@ -155,7 +155,7 @@ impl App {
             } else {
                 18.0
             };
-        mark(ui.painter(), pos2(rect.left() + 34.0, top + 15.0), 15.0);
+        mark(ui.painter(), pos2(rect.left() + 34.0, top + 15.0), 17.0);
         ui.painter().text(
             pos2(rect.left() + 59.0, top + 15.0),
             Align2::LEFT_CENTER,
@@ -328,28 +328,47 @@ fn strip(ui: &mut Ui, text: &str, buttons: impl FnOnce(&mut Ui)) {
     ui.add_space(8.0);
 }
 
-/// Arak's mark: a disc turning cloudy from below, and its moon.
+/// Arak's mark: the RMH flower as the hub of an eight-handled wheel. It is the
+/// drawing in `packaging/macos/icon-small.svg`, without the tile.
 pub fn mark(painter: &egui::Painter, center: egui::Pos2, radius: f32) {
-    painter.circle_filled(center, radius, c().text);
-    let step = radius * 0.27;
-    for (x, y) in (-2..=2).flat_map(|x| (-2..=2).map(move |y| (x, y))) {
-        let at = vec2(x as f32, y as f32) * step;
-        let far = at.length() / (radius * 0.72);
-        if far > 1.0 {
-            continue;
-        }
-        let cloudy = (y + 3) as f32 / 5.0;
-        painter.circle_filled(
-            center + at,
-            step * (0.2 + 0.24 * cloudy),
-            c().bg.gamma_multiply(0.45 + 0.55 * cloudy),
-        );
+    let unit = radius / 418.0;
+    let turn = |x: f32, y: f32, angle: f32| {
+        center + egui::emath::Rot2::from_angle(angle) * (vec2(x, y) * unit)
+    };
+    for i in 0..8 {
+        let angle = i as f32 * std::f32::consts::FRAC_PI_4;
+        let handle = turn(0.0, -366.0, angle);
+        let spoke = egui::Stroke::new(30.0 * unit, c().text);
+        painter.line_segment([turn(0.0, -270.0, angle), handle], spoke);
+        painter.circle_filled(handle, 52.0 * unit, c().text);
     }
-    painter.circle_filled(
-        center + vec2(radius * 0.74, -radius * 0.74),
-        radius * 0.22,
-        c().accent,
+    painter.circle_stroke(
+        center,
+        268.0 * unit,
+        egui::Stroke::new(40.0 * unit, c().text),
     );
+    for i in 0..6 {
+        let angle = i as f32 * std::f32::consts::FRAC_PI_3;
+        // One side is the cubic (0,0) (w,.32l) (w,.72l) (0,l); the other mirrors it.
+        let side = |t: f32| {
+            let (s, l, w) = (1.0 - t, 214.0, 77.0);
+            let x = 3.0 * s * t * w;
+            let y = 3.0 * s * s * t * 0.32 * l + 3.0 * s * t * t * 0.72 * l + t * t * t * l;
+            (x, -y)
+        };
+        let steps = 10;
+        let right = (0..=steps).map(|k| side(k as f32 / steps as f32));
+        let left = (1..steps).rev().map(|k| {
+            let (x, y) = side(k as f32 / steps as f32);
+            (-x, y)
+        });
+        let petal = right.chain(left).map(|(x, y)| turn(x, y, angle)).collect();
+        painter.add(egui::Shape::convex_polygon(
+            petal,
+            c().accent,
+            egui::Stroke::NONE,
+        ));
+    }
 }
 
 pub fn set_appearance(ctx: &egui::Context, appearance: Appearance) {
