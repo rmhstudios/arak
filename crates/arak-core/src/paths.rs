@@ -164,17 +164,22 @@ mod tests {
 
     #[test]
     fn windows_join_ignores_case() {
+        use std::os::unix::fs::MetadataExt as _;
+        // The same file, however it is spelled: a Mac's disk usually ignores
+        // case itself, and then the path comes back as it was asked for.
+        let id = |p: &Path| {
+            let m = std::fs::metadata(p).unwrap();
+            (m.dev(), m.ino())
+        };
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("Game/Bin")).unwrap();
         std::fs::write(dir.path().join("Game/Bin/Play.exe"), b"").unwrap();
-        assert_eq!(
-            join_windows(dir.path(), "game\\bin\\PLAY.EXE").unwrap(),
-            dir.path().join("Game/Bin/Play.exe")
-        );
-        assert_eq!(
-            join_windows(dir.path(), "game/new.txt").unwrap(),
-            dir.path().join("Game/new.txt")
-        );
+        let found = join_windows(dir.path(), "game\\bin\\PLAY.EXE").unwrap();
+        assert_eq!(id(&found), id(&dir.path().join("Game/Bin/Play.exe")));
+
+        let new = join_windows(dir.path(), "game/new.txt").unwrap();
+        assert_eq!(new.file_name().unwrap(), "new.txt");
+        assert_eq!(id(new.parent().unwrap()), id(&dir.path().join("Game")));
     }
 
     #[test]
