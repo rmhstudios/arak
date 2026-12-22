@@ -83,8 +83,10 @@ pub fn run(core: Core, runtime: tokio::runtime::Handle, page: Option<Page>) -> a
         .with_min_inner_size([940.0, 640.0])
         .with_drag_and_drop(true);
     if cfg!(target_os = "macos") {
-        // The window's own buttons sit on the rail.
+        // The window's own buttons sit above the rail. The empty icon keeps
+        // the bundle's; without it the Dock shows egui's.
         viewport = viewport
+            .with_icon(egui::IconData::default())
             .with_fullsize_content_view(true)
             .with_titlebar_shown(false)
             .with_title_shown(false);
@@ -149,12 +151,7 @@ impl App {
             se: 112,
         };
         theme::surface(ui.painter(), rect, radius);
-        let top = rect.top()
-            + if cfg!(target_os = "macos") {
-                40.0
-            } else {
-                18.0
-            };
+        let top = rect.top() + 18.0;
         mark(ui.painter(), pos2(rect.left() + 34.0, top + 15.0), 17.0);
         ui.painter().text(
             pos2(rect.left() + 59.0, top + 15.0),
@@ -437,9 +434,14 @@ impl eframe::App for App {
                 setup::show(self, ui);
             }
         } else {
+            let above = if cfg!(target_os = "macos") {
+                34.0
+            } else {
+                14.0
+            };
             let rail = Rect::from_min_size(
-                whole.min + vec2(14.0, 14.0),
-                vec2(222.0, whole.height() - 28.0),
+                whole.min + vec2(14.0, above),
+                vec2(222.0, whole.height() - above - 14.0),
             );
             self.rail(ui, rail);
             let body = Rect::from_min_max(pos2(rail.right() + 14.0, whole.top()), whole.max);
