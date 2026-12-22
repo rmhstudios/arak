@@ -553,6 +553,107 @@ mod tests {
         ));
     }
 
+    /// The code Steam's phone app shows at a time, from the secret behind it.
+    fn guard_code(shared_secret: &str, now: u64) -> String {
+        use base64::Engine as _;
+        use hmac::{KeyInit as _, Mac as _};
+        let secret = base64::engine::general_purpose::STANDARD
+            .decode(shared_secret.trim())
+            .expect("the shared secret is base64");
+        let mut mac = hmac::Hmac::<sha1::Sha1>::new_from_slice(&secret).unwrap();
+        mac.update(&(now / 30).to_be_bytes());
+        let hash = mac.finalize().into_bytes();
+        let at = usize::from(hash[19] & 15);
+        let mut n = u32::from_be_bytes(hash[at..at + 4].try_into().unwrap()) & 0x7fff_ffff;
+        let letters = b"23456789BCDFGHJKMNPQRTVWXY";
+        (0..5)
+            .map(|_| {
+                let letter = letters[n as usize % letters.len()];
+                n /= 26;
+                char::from(letter)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn guard_codes() {
+        // The secret of RFC 6238's examples, with Steam's letters.
+        let secret = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=";
+        assert_eq!(guard_code(secret, 59), "PV9M4");
+        assert_eq!(guard_code(secret, 1_111_111_109), "PY4YB");
+        assert_eq!(guard_code(secret, 1_111_111_111), "5PP3V");
+    }
+
+    /// Signs in with a password and a Steam Guard code, then uses the account
+    /// the way the app does. CI logs are public, so this never prints or
+    /// compares by value anything about the account.
+    #[tokio::test]
+    #[ignore = "needs a Steam account in ARAK_TEST_STEAM_*"]
+    async fn steam_account_live() {
+        let var = |name: &str| {
+            std::env::var(format!("ARAK_TEST_STEAM_{name}"))
+                .ok()
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| panic!("set ARAK_TEST_STEAM_{name}"))
+        };
+        let (account, password, secret) = (var("ACCOUNT"), var("PASSWORD"), var("SHARED_SECRET"));
+        let dir = tempfile::tempdir().unwrap();
+        let steam = Steam::new(&Paths::new(dir.path()));
+
+        let (sender, codes) = tokio::sync::mpsc::channel(4);
+        let refused = std::sync::atomic::AtomicU32::new(0);
+        let show = |step: SignIn| match step {
+            SignIn::Guard(Guard::Code { .. }) => {
+                sender.try_send(guard_code(&secret, system::now())).unwrap();
+            }
+            SignIn::WrongCode => {
+                let times = refused.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                assert!(times < 2, "Steam refused three codes in a row");
+                // Steam takes each code once, so wait for the next.
+                let (sender, secret) = (sender.clone(), secret.clone());
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(31 - system::now() % 30)).await;
+                    let _ = sender.send(guard_code(&secret, system::now())).await;
+                });
+            }
+            SignIn::Guard(Guard::Approve { .. }) => {
+                panic!("Steam offers no code for this account, only an approval")
+            }
+            SignIn::Qr(_) | SignIn::Finishing => {}
+        };
+        let sign_in = steam.sign_in_password(account.trim(), &password, codes, show);
+        let name = tokio::time::timeout(Duration::from_secs(150), sign_in)
+            .await
+            .expect("Steam did not finish the sign-in in time")
+            .unwrap();
+        assert!(
+            name.eq_ignore_ascii_case(account.trim()),
+            "another account came back"
+        );
+        println!("signed in");
+
+        // A new start has only the saved token.
+        steam.session.lock().await.take();
+        let games = steam.refresh(&name).await.unwrap();
+        assert!(steam.cached() == games, "the library was not kept");
+        assert!(games.iter().all(|g| g.app_id > 0 && !g.name.is_empty()));
+        println!("came back without the password and read the library");
+
+        let b = bottle(dir.path());
+        let app_id = 1007;
+        steam
+            .install(&name, &b, app_id, &Task::detached())
+            .await
+            .unwrap();
+        let app = installed(&b).remove(&app_id).unwrap();
+        assert!(app.is_fully_installed());
+        assert!(steam.updates(&name, &[app]).await.unwrap().is_empty());
+        println!("downloaded a build");
+
+        steam.sign_out(&name).await;
+        assert!(steam.refresh(&name).await.is_err() && steam.cached().is_empty());
+    }
+
     /// Reaches Steam and asks for a QR code; needs no account.
     #[tokio::test]
     #[ignore = "uses the network"]

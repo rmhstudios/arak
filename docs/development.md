@@ -27,8 +27,20 @@ keychain alone, and `ARAK_LOG=debug` says more.
 The tests that talk to Steam and Epic need the network and run only when asked:
 
 ```bash
-cargo test -p arak-core -- --ignored --nocapture
+cargo test -p arak-core -- --ignored --nocapture --skip steam_account_live
 ```
+
+`steam_account_live` signs in for real. CI runs it on pull requests from this
+repository once these repository secrets exist, and skips it until then:
+
+| Secret | Value |
+| --- | --- |
+| `STEAM_ACCOUNT` | The account name used to sign in |
+| `STEAM_PASSWORD` | Its password |
+| `STEAM_SHARED_SECRET` | `shared_secret` of its Steam Guard authenticator, in base64 |
+
+Use an account made for this, with nothing of value on it. Anyone who can push a
+branch here can change the workflow and read them.
 
 ## Releases
 

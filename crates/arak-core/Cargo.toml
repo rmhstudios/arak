@@ -38,4 +38,5 @@ stearmh-steam = { path = "../../vendor/stearmh-steam" }
 stearmh-vdf = { path = "../../vendor/stearmh-vdf" }
 
 [dev-dependencies]
+hmac = "0.13.0"
 tempfile = "3.27.0"
