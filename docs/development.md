@@ -35,7 +35,7 @@ repository once these repository secrets exist, and skips it until then:
 
 | Secret | Value |
 | --- | --- |
-| `STEAM_ACCOUNT` | The account name used to sign in |
+| `STEAM_USERNAME` | The account name used to sign in |
 | `STEAM_PASSWORD` | Its password |
 | `STEAM_SHARED_SECRET` | `shared_secret` of its Steam Guard authenticator, in base64 |
 

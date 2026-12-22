@@ -596,7 +596,7 @@ mod tests {
                 .filter(|v| !v.is_empty())
                 .unwrap_or_else(|| panic!("set ARAK_TEST_STEAM_{name}"))
         };
-        let (account, password, secret) = (var("ACCOUNT"), var("PASSWORD"), var("SHARED_SECRET"));
+        let (account, password, secret) = (var("USERNAME"), var("PASSWORD"), var("SHARED_SECRET"));
         let dir = tempfile::tempdir().unwrap();
         let steam = Steam::new(&Paths::new(dir.path()));
 

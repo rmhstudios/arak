@@ -29,10 +29,10 @@ jobs:
       group: steam-account
       cancel-in-progress: false
     env:
-      HAS_ACCOUNT: ${{ secrets.STEAM_ACCOUNT != '' && secrets.STEAM_PASSWORD != '' && secrets.STEAM_SHARED_SECRET != '' }}
+      HAS_ACCOUNT: ${{ secrets.STEAM_USERNAME != '' && secrets.STEAM_PASSWORD != '' && secrets.STEAM_SHARED_SECRET != '' }}
     steps:
       - if: ${{ env.HAS_ACCOUNT != 'true' }}
-        run: echo "::notice title=Steam sign-in not tested::STEAM_ACCOUNT, STEAM_PASSWORD and STEAM_SHARED_SECRET are not all set"
+        run: echo "::notice title=Steam sign-in not tested::STEAM_USERNAME, STEAM_PASSWORD and STEAM_SHARED_SECRET are not all set"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ env.HAS_ACCOUNT == 'true' }}
         with:
@@ -44,7 +44,7 @@ jobs:
       - name: Sign in, read the library, download a build
         if: ${{ env.HAS_ACCOUNT == 'true' }}
         env:
-          ARAK_TEST_STEAM_ACCOUNT: ${{ secrets.STEAM_ACCOUNT }}
+          ARAK_TEST_STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
           ARAK_TEST_STEAM_PASSWORD: ${{ secrets.STEAM_PASSWORD }}
           ARAK_TEST_STEAM_SHARED_SECRET: ${{ secrets.STEAM_SHARED_SECRET }}
         run: cargo test --package arak-core --lib --locked -- --ignored --exact --nocapture steam::tests::steam_account_live
