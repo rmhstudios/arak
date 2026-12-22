@@ -12,10 +12,6 @@ on:
         description: Also install the engine on the Mac and run Windows programs with the app
         type: boolean
         default: false
-      runner:
-        description: The kind of Mac. Anything but the usual one leaves out the Linux checks
-        type: string
-        default: macos-latest
     secrets:
       MACOS_CERTIFICATE:
         description: Developer ID certificate as base64 PKCS#12. Without it the app is signed ad hoc
@@ -47,7 +43,6 @@ env:
 jobs:
   check:
     name: Lint and test
-    if: ${{ inputs.runner == 'macos-latest' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +57,8 @@ jobs:
 
   app:
     name: App for Apple silicon
-    runs-on: ${{ inputs.runner }}
+    # Not macos-latest: GitHub often has none of those to give and drops the job.
+    runs-on: macos-15
     timeout-minutes: 110
     env:
       HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
@@ -75,7 +71,7 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: ${{ inputs.runner == 'macos-latest' && 'app' || inputs.runner }}
+          key: macos-15
       # The Mac has code of its own that the Linux job never sees.
       - run: cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast --target aarch64-apple-darwin
