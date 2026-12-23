@@ -10,6 +10,7 @@ mod game;
 mod icons;
 mod images;
 mod library;
+mod palettes;
 mod settings;
 mod setup;
 mod theme;
@@ -17,10 +18,9 @@ mod widgets;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use arak_core::core::Core;
-use arak_core::settings::Appearance;
+use arak_core::settings::{Appearance, Settings};
 use arak_core::task::Task;
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
@@ -28,7 +28,7 @@ use backend::Backend;
 use images::Images;
 use theme::{c, regular, strong};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     Library,
     Game(String),
@@ -72,7 +72,6 @@ pub struct App {
     /// A dropped file waiting to hear what it is.
     pub dropped: Option<PathBuf>,
     pub epic_web: epic_web::EpicWeb,
-    turn: f32,
 }
 
 pub fn run(core: Core, runtime: tokio::runtime::Handle, page: Option<Page>) -> anyhow::Result<()> {
@@ -118,7 +117,7 @@ impl App {
         let ctx = &cc.egui_ctx;
         theme::install(ctx);
         let core = Arc::new(core);
-        set_appearance(ctx, core.settings().appearance);
+        set_appearance(ctx, &core.settings());
         let images = Images::new(core.paths.images(), runtime.clone(), core.http.clone());
         Self {
             backend: Backend::new(core, runtime, ctx.clone()),
@@ -131,7 +130,6 @@ impl App {
             confirm: None,
             dropped: None,
             epic_web: epic_web::EpicWeb::new(),
-            turn: 0.0,
         }
     }
 
@@ -143,21 +141,28 @@ impl App {
         self.backend.core.settings().default_bottle
     }
 
+    /// The sidebar: where to go, and at its foot what is going on.
     fn rail(&mut self, ui: &mut Ui, rect: Rect) {
-        let radius = egui::CornerRadius {
-            nw: 28,
-            ne: 28,
-            sw: 112,
-            se: 112,
-        };
-        theme::surface(ui.painter(), rect, radius);
-        let top = rect.top() + 18.0;
-        mark(ui.painter(), pos2(rect.left() + 34.0, top + 15.0), 17.0);
+        let ctx = ui.ctx().clone();
+        ui.painter().rect_filled(rect, 0.0, c().surface);
+        ui.painter().vline(
+            rect.right() - 0.5,
+            rect.y_range(),
+            Stroke::new(1.0, c().border),
+        );
+        // The window's own buttons sit above on the Mac.
+        let top = rect.top()
+            + if cfg!(target_os = "macos") {
+                40.0
+            } else {
+                16.0
+            };
+        mark(ui.painter(), pos2(rect.left() + 27.0, top + 15.0), 13.0);
         ui.painter().text(
-            pos2(rect.left() + 59.0, top + 15.0),
+            pos2(rect.left() + 48.0, top + 15.0),
             Align2::LEFT_CENTER,
             "Arak",
-            strong(16.0),
+            strong(15.0),
             c().text,
         );
 
@@ -177,109 +182,133 @@ impl App {
             (Page::Bottles, icons::LAYERS, "Bottles"),
             (Page::Settings, icons::SETTINGS, "Settings"),
         ];
-        let mut y = top + 46.0;
-        for (page, glyph, label) in items {
-            if page == Page::Bottles {
-                ui.painter().hline(
-                    rect.left() + 24.0..=rect.right() - 24.0,
-                    y + 6.0,
-                    Stroke::new(1.0, c().border),
-                );
-                y += 13.0;
-            }
-            let row =
-                Rect::from_min_size(pos2(rect.left() + 10.0, y), vec2(rect.width() - 20.0, 34.0));
-            y += 36.0;
-            let current =
-                self.page == page || (page == Page::Library && matches!(self.page, Page::Game(_)));
+        const ROW: f32 = 34.0;
+        let first = Rect::from_min_size(
+            pos2(rect.left() + 8.0, top + 46.0),
+            vec2(rect.width() - 17.0, ROW),
+        );
+        let is_current = |page: &Page| match &self.page {
+            Page::Game(_) => *page == Page::Library,
+            other => page == other,
+        };
+        // The marker moves to the page that was chosen.
+        let current = items.iter().position(|(p, ..)| is_current(p)).unwrap_or(0);
+        let y = theme::glide(
+            &ctx,
+            ui.scope_id().with("marker"),
+            current as f32 * (ROW + 2.0),
+        );
+        let marker = first.translate(vec2(0.0, y));
+        ui.painter().rect_filled(marker, theme::CONTROL, c().subtle);
+        ui.painter().rect_filled(
+            Rect::from_center_size(
+                pos2(marker.left() + 1.0, marker.center().y),
+                vec2(2.0, 16.0),
+            ),
+            1.0,
+            c().accent,
+        );
+        let mut chosen = None;
+        for (i, (page, glyph, label)) in items.into_iter().enumerate() {
+            let row = first.translate(vec2(0.0, i as f32 * (ROW + 2.0)));
+            let current = i == current;
             let response = ui.interact(row, ui.scope_id().with(label), Sense::click());
             response.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::Button, true, current, label)
             });
-            let hover = ui.ctx().animate_bool(response.id, response.hovered());
-            if current {
-                ui.painter().rect_filled(row, theme::CONTROL, c().subtle);
-                ui.painter().rect_filled(
-                    Rect::from_center_size(pos2(row.left() - 1.0, row.center().y), vec2(3.0, 14.0)),
-                    1.0,
-                    c().accent,
-                );
-            } else {
-                ui.painter().rect_filled(
-                    row,
-                    theme::CONTROL,
-                    c().subtle.gamma_multiply(hover * 0.6),
-                );
-            }
-            let ink = if current { c().text } else { c().muted };
+            let hover = ctx.animate_bool(response.id, response.hovered() && !current);
+            ui.painter()
+                .rect_filled(row, theme::CONTROL, c().subtle.gamma_multiply(hover * 0.6));
+            let lit = ctx.animate_bool(response.id.with("current"), current);
+            let ink = c().muted.lerp_to_gamma(c().text, lit.max(hover));
             widgets::icon(
                 ui.painter(),
-                pos2(row.left() + 24.0, row.center().y),
+                pos2(row.left() + 19.0, row.center().y),
                 glyph,
-                18.0,
-                if current { c().accent } else { c().muted },
+                16.0,
+                ink,
             );
             ui.painter().text(
-                pos2(row.left() + 46.0, row.center().y),
+                pos2(row.left() + 40.0, row.center().y),
                 Align2::LEFT_CENTER,
                 label,
-                regular(14.0),
+                regular(13.5),
                 ink,
             );
             if page == Page::Activity && !running.is_empty() {
-                let at = pos2(row.right() - 18.0, row.center().y);
-                ui.painter().circle_filled(at, 9.0, c().accent);
                 ui.painter().text(
-                    at,
-                    Align2::CENTER_CENTER,
+                    pos2(row.right() - 12.0, row.center().y),
+                    Align2::RIGHT_CENTER,
                     running.len(),
-                    theme::mono(11.0),
-                    c().on_accent,
+                    theme::mono(12.0),
+                    c().accent,
                 );
             }
-            widgets::focus_ring(ui, &response, row, theme::CONTROL);
+            widgets::focus_ring(ui, &response, row.shrink(3.0), theme::CONTROL);
             if response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()
             {
-                self.go(page);
+                chosen = Some(page);
             }
         }
+        if let Some(page) = chosen {
+            self.go(page);
+        }
+        self.progress(ui, rect, &running);
+    }
 
-        // The dial: progress of whatever is running.
-        let radius = 46.0;
-        let center = pos2(rect.center().x, rect.bottom() - 84.0);
-        if center.y - radius * 1.6 < y + 40.0 {
-            return;
-        }
+    /// What is running, at the foot of the sidebar: how far it is, or what it
+    /// is doing when that is not known.
+    fn progress(&mut self, ui: &mut Ui, rail: Rect, running: &[Task]) {
+        let shown = ui
+            .ctx()
+            .animate_bool(ui.scope_id().with("busy"), !running.is_empty());
         let busy: Vec<&Task> = running.iter().filter(|t| t.fraction().is_some()).collect();
-        let progress = (!busy.is_empty())
-            .then(|| busy.iter().filter_map(|t| t.fraction()).sum::<f32>() / busy.len() as f32);
-        let focused = ui.input(|i| i.focused);
-        if progress.is_some() && focused {
-            self.turn += ui.input(|i| i.stable_dt).min(0.1) * 0.5;
-            ui.ctx().request_repaint_after(Duration::from_millis(33));
-        }
-        theme::dial(ui.painter(), center, radius, self.turn, progress);
-        if let Some(task) = busy.first() {
-            let text = match task.speed() {
-                Some(speed) => format!("{}/s", arak_core::task::human_bytes(speed as u64)),
-                None => format!("{:.0} %", task.fraction().unwrap_or(0.0) * 100.0),
-            };
-            ui.painter().text(
-                pos2(center.x, center.y - radius * 1.34 - 14.0),
-                Align2::CENTER_CENTER,
-                text,
-                theme::mono(12.0),
-                c().muted,
-            );
-        }
-        let dial = Rect::from_center_size(center, vec2(radius * 2.7, radius * 2.7));
+        let Some(task) = busy.first().copied().or(running.first()) else {
+            return;
+        };
+        let area = Rect::from_min_max(
+            pos2(rail.left() + 8.0, rail.bottom() - 62.0),
+            rail.max - vec2(9.0, 8.0),
+        );
         let response = ui
-            .interact(dial, ui.scope_id().with("dial"), Sense::click())
+            .interact(area, ui.scope_id().with("progress"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Show activity"));
+        let hover = ui.ctx().animate_bool(response.id, response.hovered());
+        let mut painter = ui.painter().clone();
+        painter.set_opacity(shown);
+        painter.rect_filled(area, theme::CONTROL, c().subtle.gamma_multiply(hover * 0.6));
+        let inner = area.shrink2(vec2(12.0, 10.0));
+        let line = |text: String, font: egui::FontId, color, width| {
+            let mut job = egui::text::LayoutJob::simple_singleline(text, font, color);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+            painter.layout_job(job)
+        };
+        let mut room = inner.width();
+        if busy.is_empty() {
+            let phase = line(task.phase(), regular(11.5), c().muted, room);
+            let at = pos2(inner.left(), inner.bottom() - phase.size().y + 1.0);
+            painter.galley(at, phase, c().muted);
+        } else {
+            let done = busy.iter().filter_map(|t| t.fraction()).sum::<f32>() / busy.len() as f32;
+            let amount = match task.speed() {
+                Some(speed) => format!("{}/s", arak_core::task::human_bytes(speed as u64)),
+                None => format!("{:.0} %", done * 100.0),
+            };
+            let amount = line(amount, theme::mono(11.0), c().muted, room);
+            room -= amount.size().x + 8.0;
+            let at = pos2(inner.right() - amount.size().x, inner.top() + 1.0);
+            painter.galley(at, amount, c().muted);
+            let track = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 5.0), inner.max)
+                .translate(vec2(0.0, -2.0));
+            widgets::bar(&painter, track, response.id, done);
+        }
+        let title = line(task.title().to_owned(), regular(12.5), c().text, room);
+        painter.galley(inner.min, title, c().text);
+        widgets::focus_ring(ui, &response, area.shrink(3.0), theme::CONTROL);
         if response.clicked() {
             self.go(Page::Activity);
         }
@@ -368,12 +397,13 @@ pub fn mark(painter: &egui::Painter, center: egui::Pos2, radius: f32) {
     }
 }
 
-pub fn set_appearance(ctx: &egui::Context, appearance: Appearance) {
-    ctx.set_theme(match appearance {
+pub fn set_appearance(ctx: &egui::Context, settings: &Settings) {
+    ctx.set_theme(match settings.appearance {
         Appearance::System => egui::ThemePreference::System,
         Appearance::Day => egui::ThemePreference::Light,
         Appearance::Night => egui::ThemePreference::Dark,
     });
+    theme::choose(ctx, &settings.light_theme, &settings.dark_theme);
 }
 
 /// A scrolling page of cards, centred when the window is wide.
@@ -386,9 +416,9 @@ pub fn page(
         .id_salt(id)
         .auto_shrink(false)
         .show(ui, |ui| {
-            let width = (ui.available_width() - 28.0).min(1120.0);
+            let width = (ui.available_width() - 56.0).min(1080.0);
             let side = ((ui.available_width() - width) / 2.0).max(0.0);
-            ui.add_space(20.0);
+            ui.add_space(28.0);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(side);
@@ -404,7 +434,7 @@ pub fn page(
 
 /// A page's title, with room for what belongs beside it.
 pub fn title(ui: &mut Ui, title: &str, about: &str) {
-    widgets::display(ui, title, 38.0);
+    widgets::display(ui, title, 26.0);
     if !about.is_empty() {
         widgets::muted(ui, about);
     }
@@ -417,7 +447,7 @@ impl eframe::App for App {
         theme::update(&ctx);
         self.images.tick();
         let whole = ui.max_rect();
-        theme::backdrop(ui.painter(), whole);
+        ui.painter().rect_filled(whole, 0.0, c().bg);
 
         // The strip the title bar would cover still moves the window.
         let strip = Rect::from_min_size(whole.min, vec2(whole.width(), 26.0));
@@ -434,18 +464,14 @@ impl eframe::App for App {
                 setup::show(self, ui);
             }
         } else {
-            let above = if cfg!(target_os = "macos") {
-                34.0
-            } else {
-                14.0
-            };
-            let rail = Rect::from_min_size(
-                whole.min + vec2(14.0, above),
-                vec2(222.0, whole.height() - above - 14.0),
-            );
+            let rail = Rect::from_min_size(whole.min, vec2(208.0, whole.height()));
             self.rail(ui, rail);
-            let body = Rect::from_min_max(pos2(rail.right() + 14.0, whole.top()), whole.max);
+            // A page rises a little as it comes in.
+            let t = theme::arrival(&ctx, ui.scope_id().with("page"), &self.page);
+            let body = Rect::from_min_max(pos2(rail.right(), whole.top()), whole.max)
+                .translate(vec2(0.0, 8.0 * (1.0 - t)));
             let mut body = ui.new_child(UiBuilder::new().max_rect(body));
+            body.set_opacity(t);
             let ui = &mut body;
             match self.page.clone() {
                 Page::Library => library::show(self, ui),

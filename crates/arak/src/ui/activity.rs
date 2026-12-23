@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use arak_core::task::{State, Task, human_bytes};
-use eframe::egui::{self, Ui, vec2};
+use eframe::egui::{self, Ui};
 
 use super::theme::{self, c};
 use super::widgets::{self, Look};
@@ -35,15 +35,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         title(ui, "Activity", "");
         if tasks.is_empty() {
             widgets::card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(84.0, 76.0), egui::Sense::hover());
-                    theme::orbit_disc(ui.painter(), r.center(), 26.0, c().accent);
-                    ui.vertical(|ui| {
-                        ui.add_space(14.0);
-                        widgets::heading(ui, "Nothing yet");
-                        widgets::muted(ui, "Downloads, installs and running games show up here.");
-                    });
-                });
+                widgets::heading(ui, "Nothing yet");
+                widgets::muted(ui, "Downloads, installs and running games show up here.");
             });
         }
         for task in tasks {
@@ -98,7 +91,9 @@ fn row(ui: &mut Ui, task: &Task) {
             let width = ui.available_width();
             widgets::progress(ui, task.fraction(), width);
         }
+        let shown = ui.ctx().animate_bool(id, open);
         if open {
+            ui.multiply_opacity(shown);
             ui.add_space(6.0);
             let lines = task.lines();
             let font = theme::mono(12.0);

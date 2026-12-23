@@ -114,7 +114,11 @@ fn card(app: &mut App, ui: &mut Ui, bottle: &Bottle, busy: bool) {
                 }
             });
         });
+        let shown = ui
+            .ctx()
+            .animate_bool(egui::Id::unique(("bottle", name)), open);
         if open {
+            ui.multiply_opacity(shown);
             ui.add_space(6.0);
             settings(app, ui, bottle, busy);
         }

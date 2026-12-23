@@ -10,6 +10,7 @@ use arak_core::core::{Blocker, Core, Game, Source};
 use arak_core::engine::{Engine, Manifest};
 use arak_core::renderer::Renderer;
 use arak_core::steam::{Guard, SignIn};
+use arak_core::system;
 use arak_core::task::{State as TaskState, Task};
 use arak_core::update::Release;
 use eframe::egui;
@@ -48,6 +49,8 @@ pub struct State {
     pub games: Arc<Vec<Game>>,
     pub bottles: Arc<Vec<Bottle>>,
     pub engines: Arc<Vec<Engine>>,
+    /// What keeps each renderer from running with the engine in use.
+    pub renderers: Arc<Vec<(Renderer, Option<String>)>>,
     pub busy: Arc<Vec<String>>,
     pub tasks: Vec<Task>,
     pub notices: Vec<Notice>,
@@ -131,12 +134,18 @@ impl Backend {
             let games = Arc::new(this.core.games());
             let bottles = Arc::new(Bottle::list(&this.core.paths));
             let engines = Arc::new(this.core.engines());
+            let engine = this.core.default_engine_of(&engines);
+            let macos = system::macos_version().0;
+            let renderers = Renderer::ALL
+                .map(|r| (r, engine.as_ref().and_then(|e| r.problem(e, macos))))
+                .to_vec();
             let busy = Arc::new(this.core.busy_bottles());
             let mut s = this.state();
             s.ready = Some(ready);
             s.games = games;
             s.bottles = bottles;
             s.engines = engines;
+            s.renderers = Arc::new(renderers);
             s.busy = busy;
             drop(s);
             this.ctx.request_repaint();
