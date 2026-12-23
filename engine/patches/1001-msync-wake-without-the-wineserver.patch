@@ -1,0 +1,242 @@
+msync: let waiting threads be woken without the wineserver.
+
+A thread that waited for several objects registered with the wineserver, the
+thread that signalled one of them told the wineserver, and the wineserver woke
+the first. Windows' alertable waits count as several, so games do this all the
+time. The Rust library in engine/sync keeps the waiting threads in the memory
+msync shares already, so whoever signals wakes them directly. The old way stays
+for an object with more waiting threads than its list holds.
+
+Also saves the system calls that had no effect: waking an object nobody waits
+for, giving up the processor after waking nobody, and reading the clock for a
+wait without a timeout.
+
+Written for Arak. LGPL-2.1-or-later, like Wine.
+
+--- a/dlls/ntdll/unix/msync.c
++++ b/dlls/ntdll/unix/msync.c
+@@ -41,6 +41,7 @@
+ #include <mach/mach_init.h>
+ #include <mach/mach_port.h>
+ #include <mach/mach_vm.h>
++#include <stdbool.h>
+ #include <mach/vm_page_size.h>
+ #include <mach/message.h>
+ #include <mach/port.h>
+@@ -213,6 +214,15 @@
+ 
+ static int *shm_tid_map;
+ 
++/* The Rust half, engine/sync in Arak's repository. */
++enum arak_wait { ARAK_WAIT_AGAIN, ARAK_WAIT_TIMED_OUT, ARAK_WAIT_FULL };
++extern enum arak_wait arak_wait_several( const void *shared, unsigned int tid, const int *objs,
++                                         void *const *objs_shm, unsigned int count, int alert_obj,
++                                         const void *alert_obj_shm, uint64_t timeout_ns );
++extern enum arak_wait arak_wait_single( const void *shared, unsigned int tid, int obj,
++                                        const void *obj_shm, uint64_t timeout_ns );
++extern bool arak_signal( const void *shared, unsigned int obj, const void *obj_shm );
++
+ static const mach_msg_bits_t msgh_bits_send = MACH_MSGH_BITS_REMOTE(MACH_MSG_TYPE_COPY_SEND);
+ 
+ static inline mach_msg_return_t server_register_wait( unsigned int msgh_id, const int *objs,
+@@ -298,36 +308,23 @@
+         ERR("Failed to send server remove wait: %#x\n", mr);
+ }
+ 
++/* Every wait returns STATUS_PENDING when it is worth trying to grab the objects again. */
++static inline NTSTATUS arak_wait_status( enum arak_wait ret )
++{
++    return ret == ARAK_WAIT_TIMED_OUT ? STATUS_TIMEOUT : STATUS_PENDING;
++}
++
+ static inline NTSTATUS msync_wait_single( int obj, void *obj_shm,
+                                           ULONGLONG *end, int tid )
+ {
+-    int ret, val = 0;
+     ULONGLONG ns_timeleft = 0;
+ 
+-    do 
++    if (end)
+     {
+-        if (((struct mutex *)obj_shm)->msync_type == MSYNC_MUTEX)
+-        {
+-            val = __atomic_load_n( (int *)obj_shm, __ATOMIC_ACQUIRE );
+-            if (!val || val == ~0)
+-                val = tid;
+-        }
+-
+-        if (__atomic_load_n( (int *)obj_shm, __ATOMIC_ACQUIRE ) != val)
+-            return STATUS_PENDING;
+-
+-        if (end)
+-        {
+-            ns_timeleft = update_timeout( *end ) * 100;
+-            if (!ns_timeleft) return STATUS_TIMEOUT;
+-        }
+-        ret = ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, obj_shm, val, ns_timeleft );
+-    } while (ret == -EINTR || ret == -EFAULT);
+-
+-    if (ret == -ETIMEDOUT)
+-        return STATUS_TIMEOUT;
+-
+-    return STATUS_SUCCESS;
++        ns_timeleft = update_timeout( *end ) * 100;
++        if (!ns_timeleft) return STATUS_TIMEOUT;
++    }
++    return arak_wait_status( arak_wait_single( shm_tid_map, tid, obj, obj_shm, ns_timeleft ));
+ }
+ 
+ static inline int check_shm_contention( void **objs_shm, void *alert_obj_shm, int count, int tid )
+@@ -360,14 +357,26 @@
+                                      int count, ULONGLONG *end, int tid )
+ {
+     int ret, val;
+-    int *addr = shm_tid_map + tid;
++    /* Thread ids are multiples of 4. The word at the id itself is the Rust half's. */
++    int *addr = shm_tid_map + tid + 1;
+     ULONGLONG ns_timeleft = 0;
+     mach_msg_return_t mr;
+     unsigned int msgh_id;
+     int total_count = count + (alert_obj ? 1 : 0);
++    enum arak_wait wait;
++
++    if (end)
++    {
++        ns_timeleft = update_timeout( *end ) * 100;
++        if (!ns_timeleft) return STATUS_TIMEOUT;
++    }
++    wait = arak_wait_several( shm_tid_map, tid, objs, objs_shm, count, alert_obj, alert_obj_shm, ns_timeleft );
++    if (wait != ARAK_WAIT_FULL) return arak_wait_status( wait );
+ 
++    /* More threads wait for one of these than its list holds: let the server wake us. */
++    ns_timeleft = 0;
+     __atomic_store_n( addr, 2, __ATOMIC_RELEASE );
+-    msgh_id = (tid << 8) | total_count;
++    msgh_id = ((tid + 1) << 8) | total_count;
+     mr = server_register_wait( msgh_id, objs, objs_shm, alert_obj, alert_obj_shm, count );
+ 
+     if (mr != MACH_MSG_SUCCESS)
+@@ -423,7 +432,7 @@
+     return do_msync_cached;
+ }
+ 
+-static const mach_vm_size_t shm_tid_size = 64 * 1024 * 1024; /* 64 MB to index 24 bit tids */
++static const mach_vm_size_t shm_tid_size = 128 * 1024 * 1024; /* SIZE in engine/sync/src/lib.rs */
+ static void **shm_addrs;
+ static int shm_addrs_size;  /* length of the allocated shm_addrs array */
+ static long pagesize;
+@@ -645,15 +654,15 @@
+     }
+ }
+ 
+-static inline void signal_all( void *shm, unsigned int shm_idx )
++/* Returns whether a thread was woken. */
++static inline int signal_all( void *shm, unsigned int shm_idx )
+ {
+     __thread static mach_msg_header_t send_header;
+     struct event *event_obj = (struct event *)shm;
+-
+-    __ulock_wake( UL_COMPARE_AND_WAIT_SHARED | ULF_WAKE_ALL, shm, 0 );
++    int woken = arak_signal( shm_tid_map, shm_idx, shm );
+ 
+     if (!__atomic_load_n( &event_obj->multiple_waiters, __ATOMIC_SEQ_CST ))
+-        return;
++        return woken;
+ 
+     send_header.msgh_bits = msgh_bits_send;
+     send_header.msgh_id = shm_idx;
+@@ -662,6 +671,7 @@
+ 
+     mach_msg2( &send_header, MACH_SEND_MSG, send_header.msgh_size, 0,
+                MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, 0 );
++    return 1;
+ }
+ 
+ NTSTATUS msync_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
+@@ -700,14 +710,14 @@
+ 
+     if (!(current = __atomic_exchange_n( &event->signaled, 1, __ATOMIC_SEQ_CST )))
+     {
+-        signal_all( (void *)event, obj );
++        int woken = signal_all( (void *)event, obj );
+         /* Highball: Windows boosts the thread woken by an auto-reset event so it usually runs
+          * before the setter continues. Without that, a setter that signals twice in a row
+          * before the waiter is scheduled loses the second wake-up (the event is already
+          * signaled) and a job hand-off that relies on one wake per signal deadlocks. Seen in
+          * CS:GO's map load on macOS 26 under Rosetta. Yield after the transition so the
+          * waiter gets the CPU first. */
+-        if (event->msync_type == MSYNC_AUTO_EVENT) sched_yield();
++        if (woken && event->msync_type == MSYNC_AUTO_EVENT) sched_yield();
+     }
+ 
+     if (prev_state) *prev_state = current;
+@@ -834,15 +844,17 @@
+         if (count == 1) single_wait = 1;
+     }
+ 
+-    NtQuerySystemTime( &now );
+     if (timeout)
+     {
+         if (timeout->QuadPart == TIMEOUT_INFINITE)
+             timeout = NULL;
+         else if (timeout->QuadPart > 0)
+             end = timeout->QuadPart;
+-        else
++        else if (timeout->QuadPart)
++        {
++            NtQuerySystemTime( &now );
+             end = now.QuadPart - timeout->QuadPart;
++        }
+     }
+ 
+     for (i = 0; i < count; i++)
+--- a/server/msync.c
++++ b/server/msync.c
+@@ -35,6 +35,7 @@
+ #include <mach/mach_init.h>
+ #include <mach/mach_port.h>
+ #include <mach/mach_vm.h>
++#include <stdbool.h>
+ #include <mach/vm_page_size.h>
+ #include <mach/vm_map.h>
+ #include <mach/message.h>
+@@ -207,7 +208,11 @@
+ static struct tid_list *tid_map;
+ static size_t tid_map_size;
+ static int *shm_tid_map;
+-static const mach_vm_size_t shm_tid_size = 64 * 1024 * 1024; /* 64 MB to index 24 bit tids */
++
++/* The Rust half, engine/sync in Arak's repository. */
++extern bool arak_signal( const void *shared, unsigned int obj, const void *obj_shm );
++extern void arak_new_object( const void *shared, unsigned int obj );
++static const mach_vm_size_t shm_tid_size = 128 * 1024 * 1024; /* SIZE in engine/sync/src/lib.rs */
+ 
+ /* This function should only be called from get_tid_list() */
+ static void grow_tid_map( unsigned int shm_idx )
+@@ -420,7 +425,7 @@
+     static mach_msg_header_t send_header;
+     struct msync_shm *obj = (struct msync_shm *)shm;
+ 
+-    __ulock_wake( UL_COMPARE_AND_WAIT_SHARED | ULF_WAKE_ALL, (void *)shm, 0 );
++    arak_signal( shm_tid_map, shm_idx, shm );
+     if (!__atomic_load_n( &obj->multiple_waiters, __ATOMIC_SEQ_CST ))
+         return MACH_MSG_SUCCESS;
+ 
+@@ -512,7 +517,8 @@
+             is_mutex = check_bit( 28, receive_message.shm_idx + i );
+             obj = get_shm( receive_message.shm_idx[i] );
+             val = __atomic_load_n( &obj->low, __ATOMIC_SEQ_CST );
+-            if ((is_mutex && (val == 0 || val == ~0 || val == tid)) || (!is_mutex && val != 0))
++            /* clients send their id plus one, see msync_wait_multiple */
++            if ((is_mutex && (val == 0 || val == ~0 || val == tid - 1)) || (!is_mutex && val != 0))
+             {
+                 if (i > 0) unregister_wait( &receive_message, tid, i );  /* objects 0..i-1 were added above */
+                 wake_tid( tid );
+@@ -730,6 +736,7 @@
+     shm->high = high;
+     shm->msync_type = type;
+     shm->multiple_waiters = 0;
++    arak_new_object( shm_tid_map, shm_idx );
+     __atomic_store_n( &shm->refcount, 1, __ATOMIC_SEQ_CST );
+ 
+     return shm_idx;

@@ -1,0 +1,29 @@
+[package]
+name = "arak-sync"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-2.1-or-later"
+description = "How the engine's threads wait for each other"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+doctest = false
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+missing_safety_doc = "allow"
+
+# Wine links this in, and unwinding through C is not an option.
+[profile.dev]
+panic = "abort"
+[profile.release]
+panic = "abort"
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+
+# Not part of the app.
+[workspace]

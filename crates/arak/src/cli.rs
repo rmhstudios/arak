@@ -139,7 +139,7 @@ pub enum Store {
 pub enum EngineCommand {
     /// Engines for this Mac
     List,
-    /// Download an engine
+    /// Download an engine, by name or from a manifest file
     Install { id: String },
     /// Delete an engine
     Remove { id: String },
@@ -672,6 +672,10 @@ async fn dlc(core: &Core, game: &Game, add: &[String], remove: &[String]) -> any
 async fn engine(core: &Core, command: EngineCommand) -> anyhow::Result<()> {
     let catalogue = Manifest::catalogue(system::macos_version());
     let known = |id: &str| {
+        if id.ends_with(".json") {
+            let json = std::fs::read_to_string(id).with_context(|| format!("reading {id}"))?;
+            return Manifest::parse(&json).with_context(|| format!("{id} is not an engine"));
+        }
         catalogue
             .iter()
             .find(|m| m.id == id)

@@ -29,3 +29,6 @@ change here. By hand, with everything going into `engine/build`:
 
 Raise [`VERSION`](VERSION) with every change that ships: installed engines never
 change.
+
+[`sync`](sync) is the part written in Rust: how threads wait for each other.
+[`bench`](bench) is the Windows program that times it.

@@ -27,7 +27,7 @@ build() { # build folder configure-argument...
   shift
   ./configure --build=x86_64-apple-darwin --prefix="$libs" --libdir="$libs/lib" \
     --disable-static --enable-shared "$@" > configure.out 2>&1 \
-    || { tail -40 configure.out config.log; exit 1; }
+    || { tail -20 configure.out; grep -B4 -A8 'error:' config.log | tail -60; exit 1; }
   make -j "$jobs" > make.out 2>&1 || { tail -60 make.out; exit 1; }
   make install > install.out 2>&1 || { tail -40 install.out; exit 1; }
 }
@@ -40,7 +40,8 @@ libraries() {
   # Homebrew's libraries are for another processor: keep them out of sight.
   export PKG_CONFIG_LIBDIR=$libs/lib/pkgconfig
   export CPPFLAGS="-I$libs/include" LDFLAGS="-L$libs/lib -Wl,-headerpad_max_install_names"
-  build gnutls/gmp --enable-fat --with-pic
+  # Its configure tests the compiler with C that C23 no longer allows.
+  build gnutls/gmp --enable-fat --with-pic CFLAGS="-O2 -std=gnu17"
   (cd "$WORK/libsrc/gnutls/nettle" && autoconf && autoheader)
   build gnutls/nettle --enable-fat --disable-documentation --disable-openssl
   build gnutls/gnutls --with-included-libtasn1 --with-included-unistring \
@@ -70,6 +71,9 @@ wine() {
   mkdir -p "$WORK/mac/moltenvk"
   tar -xf "$(fetch moltenvk)" -C "$WORK/mac/moltenvk" --strip-components 1
   mkdir -p "$libs/lib"
+  (cd "$engine/sync" && cargo build --release --locked --target x86_64-apple-darwin \
+    --target-dir "$WORK/sync")
+  cp "$WORK/sync/x86_64-apple-darwin/release/libarak_sync.a" "$libs/lib/"
   cp "$WORK"/mac/moltenvk/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib "$libs/lib/"
   cd "$WORK/mac"
   if [ ! -f Makefile ]; then
@@ -91,8 +95,8 @@ wine() {
       SDL2_CFLAGS="-I$libs/include/SDL2" SDL2_LIBS="-L$libs/lib -lSDL2" \
       GSTREAMER_CFLAGS="-I$gst/include/gstreamer-1.0 -I$gst/include/glib-2.0 -I$gst/include" \
       GSTREAMER_LIBS="-L$WORK/mac/gstlink -lgstvideo-1.0 -lgstaudio-1.0 -lgsttag-1.0 -lgstbase-1.0 -lgstreamer-1.0 -lgobject-2.0 -lglib-2.0" \
-      LDFLAGS="-L$libs/lib -Wl,-headerpad_max_install_names" \
-      || { tail -60 config.log; exit 1; }
+      LDFLAGS="-L$libs/lib -larak_sync -Wl,-headerpad_max_install_names" \
+      || { grep -B4 -A8 'error:' config.log | tail -60; exit 1; }
     # Wine loads these by the name configure found. One that is missing is not
     # an error to configure, but it is to games.
     grep SONAME include/config.h

@@ -18,6 +18,25 @@ env:
   CCACHE_MAXSIZE: 1500M
 
 jobs:
+  sync:
+    name: Rust part
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: engine/sync
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --release --locked
+
   windows:
     name: Windows half
     runs-on: ubuntu-latest
@@ -34,12 +53,18 @@ jobs:
           path: ~/.cache/ccache
           key: engine-windows-${{ hashFiles('engine/**') }}
           restore-keys: engine-windows-
+      - run: rustup target add x86_64-pc-windows-gnu
       - run: PATH=/usr/lib/ccache:$PATH engine/windows.sh
       - run: tar -cf windows.tar -C "$WORK/out" engine
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-windows
           path: windows.tar
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-windows
+          path: work/tests
           retention-days: 3
 
   gstreamer:
@@ -90,6 +115,7 @@ jobs:
           brew install -q autoconf bison ccache mingw-w64
           echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
           softwareupdate --install-rosetta --agree-to-license
+          rustup target add x86_64-apple-darwin
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/Library/Caches/ccache
@@ -137,3 +163,88 @@ jobs:
           path: work/dist
           compression-level: 0
           retention-days: 14
+
+  # The real thing, through the app, next to the engine it is to replace.
+  try:
+    name: Try it on a Mac
+    needs: pack
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      ARAK_HOME: ${{ github.workspace }}/arak-data
+      ARAK_NO_KEYCHAIN: "1"
+      OTHER: x64-crossover26.3-r35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: engine
+          path: engine-dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: tests-windows
+          path: tests
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo build --locked -p arak
+      - run: echo "$PWD/target/debug" >> "$GITHUB_PATH"
+      - name: Install it
+        run: |
+          id=x64-arak-$(cat engine/VERSION)
+          sed "s|https://github.com/rmhstudios/arak/releases/download/engine-[^/]*|file://$PWD/engine-dist|" \
+            "engine-dist/$id.json" > local.json
+          arak engine install local.json
+          arak engine use "$id"
+          arak setup
+          arak engine list
+      - name: A Windows command
+        run: |
+          arak run cmd /c ver | tee ver.txt
+          grep -q 'Microsoft Windows' ver.txt
+          arak run 'C:\windows\syswow64\cmd.exe' /c ver | grep 'Microsoft Windows'
+      - name: Install the Windows Steam client
+        run: |
+          arak component install steam
+          test -f "$ARAK_HOME/bottles/Main/prefix/drive_c/Program Files (x86)/Steam/steam.exe"
+      - name: Install fonts through winetricks
+        if: ${{ !cancelled() }}
+        run: arak component install corefonts
+      - name: The other engine
+        if: ${{ !cancelled() }}
+        run: |
+          arak engine install "$OTHER"
+          arak engine use "$OTHER"
+          arak bottle create other
+          arak engine use "x64-arak-$(cat engine/VERSION)"
+          arak bottle list
+      - name: Wine's own tests of waiting
+        if: ${{ !cancelled() }}
+        run: |
+          for bottle in Main other; do
+            for t in "kernel32_test sync" "ntdll_test sync"; do
+              read -r exe name <<< "$t"
+              arak run --bottle $bottle "$PWD/tests/$exe.exe" "$name" > "$exe.$bottle.txt" 2>&1 || true
+              echo "$bottle, $t: $(grep -c 'Test failed' "$exe.$bottle.txt") failed"
+              grep 'Test failed\|tests executed' "$exe.$bottle.txt" | head -20
+            done
+          done
+      - name: How fast threads wait for each other
+        if: ${{ !cancelled() }}
+        run: |
+          for round in 1 2 3; do
+            for bottle in Main other; do
+              echo "== $bottle"
+              arak run --bottle $bottle "$PWD/tests/arak-bench.exe" | tee -a "bench.$bottle.txt"
+            done
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: engine-try
+          path: |
+            arak-data/logs
+            *.txt
+          if-no-files-found: ignore
+          retention-days: 7

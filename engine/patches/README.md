@@ -3,7 +3,7 @@
 Applied in order to the CrossOver 26.3 sources. Each file says at the top what
 it fixes and how that was found.
 
-These come from the [Highball engine](https://github.com/gauthierpiarrette/highball-engine)'s
+All but those from 1001 on come from the [Highball engine](https://github.com/gauthierpiarrette/highball-engine)'s
 series and keep its numbers, which is why the switches some of them read start
 with `HB_`. Like Wine they are LGPL-2.1-or-later. Authors are in the last column
 and in the files.
@@ -41,3 +41,4 @@ and in the files.
 | 0031 | A game whose fiber threads call Apple's graphics code directly exited before its window. | Diablo II: Resurrected (#371) | Highball |
 | 0034 | Online sessions never started: macOS refuses IPv4 options on a dual-stack UDP socket, so the game closed its socket. | Forza Horizon 6 (online) | prsloan |
 | 0035 | `SIO_UDP_NETRESET` failed with 10045, set by the same game socket right before matchmaking. | Forza Horizon 6 (online) | Mikhail Zhadanov |
+| 1001 | Waking a thread that waits for several objects took a detour through the wineserver. | Everything | Arak |

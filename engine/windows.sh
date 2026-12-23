@@ -8,7 +8,7 @@ if [ ! -f Makefile ]; then
   # The two Mac drivers have a Windows half too, which configure leaves out on
   # other systems.
   enable_winemac_drv=yes enable_winecoreaudio_drv=yes ../wine/configure \
-    --prefix=/engine --enable-archs=i386,x86_64 --with-mingw --disable-tests \
+    --prefix=/engine --enable-archs=i386,x86_64 --with-mingw \
     "${without[@]}" --without-gstreamer --without-opengl --without-sdl --without-vulkan \
     i386_CFLAGS="$flags32"
 fi
@@ -19,3 +19,16 @@ mkdir -p "$share/mono" "$share/gecko"
 tar -xJf "$(fetch mono)" -C "$share/mono"
 tar -xJf "$(fetch gecko-x86)" -C "$share/gecko"
 tar -xJf "$(fetch gecko-x86_64)" -C "$share/gecko"
+
+# To check the engine with, not part of it: Wine's own tests of how threads
+# wait, and a benchmark.
+tests=$WORK/tests
+mkdir -p "$tests"
+for dll in kernel32 ntdll; do
+  file=dlls/$dll/tests/x86_64-windows/${dll}_test.exe
+  make -j "$jobs" "$file"
+  cp "$file" "$tests/"
+done
+(cd "$engine/bench" && cargo build --release --locked --target x86_64-pc-windows-gnu \
+  --target-dir "$WORK/bench")
+cp "$WORK/bench/x86_64-pc-windows-gnu/release/arak-bench.exe" "$tests/"
