@@ -83,15 +83,20 @@ play() { # play name tries: plays and looks at it every ten seconds
     look "$1-$i"
     [ "$i" = 2 ] && processes "$1"
     kill -0 "$app" 2> /dev/null || break
-    # Past the first screens, and then enough to look at.
-    if shows helltaker; then
+    "$hand" tap "don't allow" || "$hand" tap "don’t allow"
+    # The game's own settings come first. The click also brings it forward.
+    if shows "helltaker configuration"; then
+      "$hand" tap "play!"
+    elif shows helltaker; then
+      # Past the first screens, and then enough to look at.
       seen=$((seen + 1))
       "$hand" key 36
       [ $seen -gt 8 ] && break
     fi
   done
   processes "$1-end"
-  kill -0 "$app" 2> /dev/null && grep -q Playing "$PRIVATE/$1.txt" && shows helltaker
+  kill -0 "$app" 2> /dev/null && grep -q Playing "$PRIVATE/$1.txt" &&
+    shows helltaker && ! shows "helltaker configuration"
   local ok=$?
   stop "$app"
   mkdir -p "$PRIVATE/$1"
@@ -123,7 +128,7 @@ arak install "$game" > "$PRIVATE/install.txt" 2>&1
 result "add and install a free game" $?
 
 configure settings.json "c.setdefault('games', {}).setdefault('$key', {})['withoutSteam'] = True"
-play direct 9
+play direct 15
 result "play it without the Steam client" $?
 
 # The Windows client. Its interface hangs with fast sync, see Arak's notes.
@@ -177,4 +182,6 @@ fi
 cp -R "$steam/logs" "$PRIVATE/steam-logs" 2> /dev/null
 cp "$steam/config/loginusers.vdf" "$PRIVATE/" 2> /dev/null
 cp -R "$ARAK_HOME/logs" "$PRIVATE/arak-logs" 2> /dev/null
+# GitHub's virtual graphics card can hang, and then nothing is drawn any more.
+echo "graphics card hangs: $(cat "$ARAK_HOME"/logs/*.log | grep -c "GPU Hang")"
 exit $failed

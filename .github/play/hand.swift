@@ -66,7 +66,9 @@ let args = CommandLine.arguments
 switch args.count > 1 ? args[1] : "" {
 case "windows":
     let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-    for w in all as? [[String: Any]] ?? [] where (w["kCGWindowLayer"] as? Int) == 0 {
+    // A game that fills the screen is on a layer of its own.
+    let system = ["Dock", "Window Server", "Control Center", "SystemUIServer", "Spotlight", "Finder"]
+    for w in all as? [[String: Any]] ?? [] where !system.contains(w["kCGWindowOwnerName"] as? String ?? "") {
         let b = w["kCGWindowBounds"] as? [String: Any] ?? [:]
         let at = ["X", "Y", "Width", "Height"].map { "\(b[$0] ?? 0)" }.joined(separator: " ")
         print("\(w["kCGWindowNumber"] ?? 0)\t\(w["kCGWindowOwnerName"] ?? "")\t\(at)\t\(w["kCGWindowName"] ?? "")")
