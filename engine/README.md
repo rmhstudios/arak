@@ -23,8 +23,8 @@ change here. By hand, with everything going into `engine/build`:
 
 1. `windows.sh` builds the DLLs and programs. Linux or a Mac, with mingw-w64.
 2. `gstreamer.py` picks the video libraries. Any system with `bsdtar`.
-3. `mac.sh libraries` and `mac.sh wine` build the Mac half. A Mac with Xcode,
-   and Homebrew's `autoconf`, `bison` and `mingw-w64`.
+3. `libraries.sh`, then `mac.sh`, build the Mac half. A Mac with Xcode, Rust,
+   and Homebrew's `bison` and `mingw-w64`.
 4. `pack.sh VERSION` joins them into three archives and a manifest.
 
 Raise [`VERSION`](VERSION) with every change that ships: installed engines never

@@ -12,7 +12,7 @@ changes in `patches`, both in the folder `engine` of
 | DXVK | Zlib |
 | MoltenVK | Apache-2.0 |
 | FreeType | FreeType License |
-| GnuTLS | LGPL-2.1-or-later |
+| GnuTLS, libtasn1 | LGPL-2.1-or-later |
 | Nettle, GMP | LGPL-3.0-or-later |
 | SDL | Zlib |
 | GStreamer, GLib, FFmpeg as GStreamer builds it, libintl, mpg123 | LGPL-2.1-or-later |

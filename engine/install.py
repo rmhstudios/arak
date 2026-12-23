@@ -46,7 +46,8 @@ print(f"building {len(files)} files", flush=True)
 targets = "\n".join(f for f in files if not f.startswith("../"))
 with open("targets.mk", "w") as f:
     f.write("include Makefile\nhalf: " + targets.replace("\n", " ") + "\n")
-subprocess.run(["make", "-f", "targets.mk", "-j", jobs, "half"], check=True)
+# -k: one run shows everything that does not compile.
+subprocess.run(["make", "-f", "targets.mk", "-k", "-j", jobs, "half"], check=True)
 
 for strip, folder, names in copies:
     os.makedirs(folder, exist_ok=True)

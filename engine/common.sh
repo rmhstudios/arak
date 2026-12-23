@@ -14,7 +14,7 @@ i = json.load(open(sys.argv[1]))[sys.argv[2]]
 print(i["url"], i["sha256"], sep="\n")' "$engine/inputs.json" "$1")
   file=$WORK/inputs/$sha-${url##*/}
   if [ ! -f "$file" ]; then
-    curl -fsSL --retry 5 --retry-all-errors -o "$file.part" "$url"
+    curl -fsSL --retry 5 --retry-all-errors --speed-limit 10000 --speed-time 30 -o "$file.part" "$url"
     echo "$sha  $file.part" | shasum -a 256 -c - >&2
     mv "$file.part" "$file"
   fi
