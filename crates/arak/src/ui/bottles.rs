@@ -72,7 +72,7 @@ fn card(app: &mut App, ui: &mut Ui, bottle: &Bottle, busy: bool) {
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width() - 260.0);
                 widgets::heading(ui, name);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if busy {
                         widgets::chip(ui, "Running", c().success);
                     }

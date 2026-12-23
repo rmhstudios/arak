@@ -229,18 +229,20 @@ pub fn choose_program_for(app: &mut App, bottle: String) {
 }
 
 /// Short messages at the foot of the window.
-pub fn notices(app: &App, ctx: &egui::Context) {
+///
+/// `sidebar` is how much of the window's left the sidebar takes.
+pub fn notices(app: &App, ctx: &egui::Context, sidebar: f32) {
     let notices = app.backend.state().notices.clone();
     let mut close = None;
-    for (i, notice) in notices.iter().rev().enumerate() {
-        egui::Area::new(egui::Id::unique(("notice", notice.id)))
+    let room = ctx.content_rect().width() - sidebar - 2.0 * 22.0;
+    let mut below = 22.0;
+    for notice in notices.iter().rev() {
+        let area = egui::Area::new(egui::Id::unique(("notice", notice.id)))
             .anchor(
                 Align2::CENTER_BOTTOM,
                 vec2(
-                    104.0,
-                    -22.0
-                        - theme::glide(ctx, egui::Id::unique(("notice-y", notice.id)), i as f32)
-                            * 58.0,
+                    sidebar / 2.0,
+                    -theme::glide(ctx, egui::Id::unique(("notice-y", notice.id)), below),
                 ),
             )
             .order(egui::Order::Foreground)
@@ -251,7 +253,7 @@ pub fn notices(app: &App, ctx: &egui::Context) {
                     .inner_margin(egui::Margin::symmetric(20, 13))
                     .shadow(ctx.global_style().visuals.popup_shadow)
                     .show(ui, |ui| {
-                        ui.set_max_width(560.0);
+                        ui.set_max_width((room - 40.0).min(560.0));
                         ui.horizontal(|ui| {
                             if notice.error {
                                 let (r, _) =
@@ -277,6 +279,7 @@ pub fn notices(app: &App, ctx: &egui::Context) {
                         });
                     });
             });
+        below += area.response.rect.height() + 10.0;
     }
     if let Some(id) = close {
         app.backend.state().notices.retain(|n| n.id != id);

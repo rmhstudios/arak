@@ -28,6 +28,9 @@ use backend::Backend;
 use images::Images;
 use theme::{c, regular, strong};
 
+/// How wide the sidebar is.
+const SIDEBAR: f32 = 208.0;
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     Library,
@@ -464,7 +467,7 @@ impl eframe::App for App {
                 setup::show(self, ui);
             }
         } else {
-            let rail = Rect::from_min_size(whole.min, vec2(208.0, whole.height()));
+            let rail = Rect::from_min_size(whole.min, vec2(SIDEBAR, whole.height()));
             self.rail(ui, rail);
             // A page rises a little as it comes in.
             let t = theme::arrival(&ctx, ui.scope_id().with("page"), &self.page);
@@ -489,6 +492,7 @@ impl eframe::App for App {
         }
         self.epic_web.show(&ctx, frame, &self.backend, whole);
         dialogs::show(self, &ctx);
-        dialogs::notices(self, &ctx);
+        let sidebar = if ready == Some(true) { SIDEBAR } else { 0.0 };
+        dialogs::notices(self, &ctx, sidebar);
     }
 }
