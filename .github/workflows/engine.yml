@@ -244,16 +244,22 @@ jobs:
               arak run --bottle $bottle "$PWD/tests/arak-bench.exe" | tee -a "bench.$bottle.txt"
             done
           done
+      # Several times over: some of them measure time, and this Mac is shared.
       - name: Wine's own tests of waiting
         if: ${{ !cancelled() }}
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: |
-          for bottle in Main other; do
-            for t in "kernel32_test sync" "ntdll_test sync"; do
-              read -r exe name <<< "$t"
-              arak run --bottle $bottle "$PWD/tests/$exe.exe" "$name" > "$exe.$bottle.txt" 2>&1 || true
-              echo "$bottle, $t: $(grep -c 'Test failed' "$exe.$bottle.txt") failed"
-              grep 'Test failed\|tests executed' "$exe.$bottle.txt" | head -20
+          for round in 1 2 3 4 5; do
+            for bottle in Main other; do
+              for exe in kernel32_test ntdll_test; do
+                arak run --bottle $bottle "$PWD/tests/$exe.exe" sync >> "$exe.$bottle.txt" 2>&1 || true
+              done
+            done
+          done
+          for exe in kernel32_test ntdll_test; do
+            for bottle in Main other; do
+              echo "== $exe, $bottle: $(grep -c 'tests executed' "$exe.$bottle.txt") runs"
+              grep -o 'sync.c:[0-9]*: Test failed.*' "$exe.$bottle.txt" | sed 's/got.*//' | sort | uniq -c || true
             done
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -265,3 +271,59 @@ jobs:
             *.txt
           if-no-files-found: ignore
           retention-days: 7
+
+  # A real game, and Steam's own client, with the account kept for this. No
+  # third-party actions here: see the same step in ci.yml.
+  play:
+    name: Play a game on it
+    needs: pack
+    runs-on: macos-latest
+    timeout-minutes: 100
+    # One account can play in one place at a time.
+    concurrency:
+      group: steam-play
+      cancel-in-progress: false
+    env:
+      ARAK_HOME: ${{ github.workspace }}/arak-data
+      HAS_STEAM: ${{ secrets.STEAM_USERNAME != '' && secrets.STEAM_PASSWORD != '' && secrets.STEAM_SHARED_SECRET != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: engine
+          path: engine-dist
+      - run: |
+          rustup toolchain install
+          cargo build --locked -p arak
+          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+      - name: Install it
+        run: |
+          id=x64-arak-$(cat engine/VERSION)
+          sed "s|https://github.com/rmhstudios/arak/releases/download/engine-[^/]*|file://$PWD/engine-dist|" \
+            "engine-dist/$id.json" > local.json
+          arak engine install local.json
+          arak engine use "$id"
+      - name: Play a game
+        if: ${{ env.HAS_STEAM == 'true' }}
+        timeout-minutes: 60
+        env:
+          PRIVATE: ${{ github.workspace }}/play/private
+          STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
+          STEAM_PASSWORD: ${{ secrets.STEAM_PASSWORD }}
+          STEAM_SHARED_SECRET: ${{ secrets.STEAM_SHARED_SECRET }}
+        run: .github/play/play.sh
+      # It can name the account, and anyone can download this.
+      - name: Encrypt what it saw
+        if: ${{ !cancelled() && env.HAS_STEAM == 'true' }}
+        run: |
+          tar -czf - -C play private \
+            | openssl cms -encrypt -binary -aes256 -outform DER -out play/seen.cms .github/play/cert.pem
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && env.HAS_STEAM == 'true' }}
+        with:
+          name: play-engine
+          path: play/seen.cms
+          if-no-files-found: ignore
+          retention-days: 3
