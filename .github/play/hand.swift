@@ -62,6 +62,11 @@ func texts() -> [(String, CGPoint)] {
     }
 }
 
+/// To compare by: the reader drops spaces and has its own idea of apostrophes.
+func plain(_ text: String) -> String {
+    text.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "!" }
+}
+
 let args = CommandLine.arguments
 switch args.count > 1 ? args[1] : "" {
 case "windows":
@@ -78,8 +83,8 @@ case "read":
 case "tap":
     // tap TEXT [DOWN]: clicks the first piece of text that holds TEXT, or
     // DOWN points below it.
-    let wanted = args[2].lowercased()
-    guard let (_, at) = texts().first(where: { $0.0.lowercased().contains(wanted) }) else { exit(1) }
+    let wanted = plain(args[2])
+    guard let (_, at) = texts().first(where: { plain($0.0).contains(wanted) }) else { exit(1) }
     click(CGPoint(x: at.x, y: at.y + (args.count > 3 ? Double(args[3])! : 0)))
 case "type":
     // From standard input, so it is in no process list.

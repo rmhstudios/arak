@@ -35,6 +35,9 @@ pub struct GameSettings {
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub appearance: Appearance,
+    /// Ids of the themes for light and dark; empty is the default.
+    pub light_theme: String,
+    pub dark_theme: String,
     /// The bottle new installs go to.
     pub default_bottle: String,
     /// Engine for new bottles; empty follows Arak's recommendation.
@@ -52,6 +55,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             appearance: Appearance::System,
+            light_theme: String::new(),
+            dark_theme: String::new(),
             default_bottle: "Main".into(),
             engine: String::new(),
             accepted_licences: BTreeSet::new(),

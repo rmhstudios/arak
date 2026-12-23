@@ -129,14 +129,14 @@ fn header(app: &mut App, ui: &mut Ui, game: &Game) {
     {
         app.go(Page::Library);
     }
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 264.0), Sense::hover());
-    theme::surface(ui.painter(), rect, 24);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 232.0), Sense::hover());
+    theme::surface(ui.painter(), rect, theme::CARD);
     let inside = rect.shrink(1.0);
     let picture = Rect::from_min_max(
         pos2(rect.left() + rect.width() * 0.38, inside.top()),
         inside.max,
     );
-    library::art(app, ui, picture, game.hero.as_deref(), "", 23);
+    library::art(app, ui, picture, game.hero.as_deref(), "", theme::CARD - 1);
     let surface = c().surface;
     theme::fade(
         ui.painter(),
@@ -158,7 +158,7 @@ fn header(app: &mut App, ui: &mut Ui, game: &Game) {
             .font(theme::strong(13.0))
             .color(c().accent),
     );
-    widgets::display(ui, &game.title, 40.0);
+    widgets::display(ui, &game.title, 32.0);
     let mut facts = Vec::new();
     if game.installed || game.minutes_played > 0 {
         facts.push(widgets::duration(game.minutes_played));
@@ -174,7 +174,7 @@ fn header(app: &mut App, ui: &mut Ui, game: &Game) {
     }
     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
         ui.horizontal(|ui| {
-            main_action(app, ui, game, 46.0);
+            main_action(app, ui, game, 40.0);
             if !game.installed && game.managed_by.is_none() {
                 let bottles: Vec<(String, String)> = app
                     .backend
@@ -252,17 +252,15 @@ fn options(app: &mut App, ui: &mut Ui, game: &Game) {
     widgets::card(ui, |ui| {
         widgets::heading(ui, "How it runs");
         ui.add_space(4.0);
-        let engine = app.backend.core.default_engine();
-        let macos = system::macos_version().0;
+        let renderers = app.backend.state().renderers.clone();
         let mut choices = vec![(None, "Choose for me".to_owned())];
-        choices.extend(Renderer::ALL.into_iter().map(|r| {
-            let usable = engine.as_ref().is_none_or(|e| r.is_available(e, macos));
-            let label = if usable {
+        choices.extend(renderers.iter().map(|(r, problem)| {
+            let label = if problem.is_none() {
                 r.label().to_owned()
             } else {
                 format!("{} (not available)", r.label())
             };
-            (Some(r), label)
+            (Some(*r), label)
         }));
         let about = app.game.settings.renderer.map_or(
             "Picked from what the game uses and what others report.",
@@ -272,8 +270,8 @@ fn options(app: &mut App, ui: &mut Ui, game: &Game) {
         widgets::setting(ui, "Graphics", about, |ui| {
             widgets::dropdown(ui, "renderer", &mut settings.renderer, &choices, 210.0);
         });
-        if let (Some(r), Some(engine)) = (settings.renderer, &engine)
-            && let Some(problem) = r.problem(engine, macos)
+        if let Some(r) = settings.renderer
+            && let Some((_, Some(problem))) = renderers.iter().find(|(known, _)| *known == r)
         {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(problem).size(12.5).color(c().warning));

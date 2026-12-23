@@ -69,7 +69,7 @@ pub enum Look {
     Danger,
 }
 
-/// A pill button. `size` 34 is normal, 44 is the page's main action.
+/// A button. `size` 34 is normal, 44 is the page's main action.
 pub fn button_sized(
     ui: &mut Ui,
     glyph: Option<char>,
@@ -130,20 +130,9 @@ pub fn button_sized(
         } else {
             0.45
         };
-        if look == Look::Primary && enabled && height > 40.0 {
-            painter.add(
-                egui::Shadow {
-                    offset: [0, 6],
-                    blur: 16,
-                    spread: 0,
-                    color: c.accent.gamma_multiply(0.32),
-                }
-                .as_shape(rect, 255),
-            );
-        }
         painter.rect(
             rect,
-            CornerRadius::same(255),
+            theme::CONTROL,
             fill.gamma_multiply(fade),
             Stroke::new(
                 1.0,
@@ -151,7 +140,7 @@ pub fn button_sized(
             ),
             StrokeKind::Inside,
         );
-        focus_ring(ui, &response, rect, 255);
+        focus_ring(ui, &response, rect, theme::CONTROL);
         let ink = ink.gamma_multiply(fade);
         let mut x = rect.left() + pad;
         if let Some(glyph) = glyph {
@@ -177,7 +166,7 @@ pub fn button(ui: &mut Ui, glyph: Option<char>, label: &str, look: Look) -> Resp
     button_sized(ui, glyph, label, look, 34.0)
 }
 
-/// A round button with only an icon; `label` is its tooltip and its name for
+/// A button with only an icon; `label` is its tooltip and its name for
 /// screen readers.
 pub fn icon_button(ui: &mut Ui, glyph: char, label: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
@@ -185,8 +174,8 @@ pub fn icon_button(ui: &mut Ui, glyph: char, label: &str) -> Response {
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
     let t = ui.ctx().animate_bool(response.id, response.hovered());
     ui.painter()
-        .circle_filled(rect.center(), 17.0, c().subtle.gamma_multiply(t));
-    focus_ring(ui, &response, rect, 255);
+        .rect_filled(rect, theme::CONTROL, c().subtle.gamma_multiply(t));
+    focus_ring(ui, &response, rect, theme::CONTROL);
     let ink = if enabled { c().text } else { c().edge };
     icon(ui.painter(), rect.center(), glyph, 16.0, ink);
     response
@@ -205,7 +194,7 @@ pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect, radius: u8) {
     }
 }
 
-/// A white card around `content`, as wide as what is available.
+/// A card around `content`, as wide as what is available.
 pub fn card<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
     let slot = ui.painter().add(egui::Shape::Noop);
     let inner = egui::Frame::new()
@@ -214,48 +203,21 @@ pub fn card<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
             ui.set_width(ui.available_width());
             content(ui)
         });
-    let rect = inner.response.rect;
     // Painted into the slot kept before the content, so it sits behind it.
-    let shapes = {
-        let c = c();
-        let radius = CornerRadius::same(theme::CARD);
-        let ink =
-            |a: u8| Color32::from_rgba_unmultiplied(15, 16, 18, if c.night { a * 3 } else { a });
-        egui::Shape::Vec(vec![
-            egui::Shadow {
-                offset: [0, 12],
-                blur: 30,
-                spread: 0,
-                color: ink(26),
-            }
-            .as_shape(rect.shrink(8.0), radius)
-            .into(),
-            egui::Shadow {
-                offset: [0, 1],
-                blur: 2,
-                spread: 0,
-                color: ink(16),
-            }
-            .as_shape(rect, radius)
-            .into(),
-            egui::epaint::RectShape::new(
-                rect,
-                radius,
-                c.surface,
-                Stroke::new(
-                    1.0,
-                    c.border.gamma_multiply(if c.night { 1.0 } else { 0.6 }),
-                ),
-                StrokeKind::Inside,
-            )
-            .into(),
-        ])
-    };
-    ui.painter().set(slot, shapes);
+    ui.painter().set(
+        slot,
+        egui::epaint::RectShape::new(
+            inner.response.rect,
+            theme::CARD,
+            c().surface,
+            Stroke::new(1.0, c().border),
+            StrokeKind::Inside,
+        ),
+    );
     inner.inner
 }
 
-/// A choice between a few things, as pills in a track.
+/// A choice between a few things. The marker slides to the chosen one.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str)]) -> bool {
     let mut changed = false;
     let galleys: Vec<_> = options
@@ -267,7 +229,8 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
         .collect();
     let width: f32 = galleys.iter().map(|g| g.size().x + 26.0).sum::<f32>() + 6.0;
     let (track, _) = ui.allocate_exact_size(vec2(width, 34.0), Sense::hover());
-    ui.painter().rect_filled(track, 255, c().subtle);
+    ui.painter().rect_filled(track, theme::CONTROL, c().subtle);
+    let marker = ui.painter().add(egui::Shape::Noop);
     let mut x = track.left() + 3.0;
     for ((option, label), galley) in options.iter().zip(galleys) {
         let rect = Rect::from_min_size(
@@ -287,20 +250,28 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
             changed = true;
         }
         if selected {
-            ui.painter().rect(
-                rect,
-                255,
-                c().surface,
-                Stroke::new(1.0, c().border),
-                StrokeKind::Inside,
+            let id = ui.scope_id().with(("marker", options[0].1));
+            let from = theme::glide(ui.ctx(), id.with("x"), rect.left() - track.left());
+            let width = theme::glide(ui.ctx(), id.with("width"), rect.width());
+            ui.painter().set(
+                marker,
+                egui::epaint::RectShape::new(
+                    Rect::from_min_size(
+                        pos2(track.left() + from, rect.top()),
+                        vec2(width, rect.height()),
+                    ),
+                    theme::CONTROL - 2,
+                    c().surface,
+                    Stroke::new(1.0, c().border),
+                    StrokeKind::Inside,
+                ),
             );
         }
-        focus_ring(ui, &response, rect, 255);
-        let ink = if selected || response.hovered() {
-            c().text
-        } else {
-            c().muted
-        };
+        focus_ring(ui, &response, rect, theme::CONTROL - 2);
+        let lit = ui
+            .ctx()
+            .animate_bool(response.id, selected || response.hovered());
+        let ink = c().muted.lerp_to_gamma(c().text, lit);
         ui.painter()
             .galley(rect.center() - galley.size() / 2.0, galley, ink);
         response.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -372,20 +343,33 @@ pub fn rule(ui: &mut Ui) {
 
 /// A bar for `Some(fraction)`; a sweep when the length is unknown.
 pub fn progress(ui: &mut Ui, fraction: Option<f32>, width: f32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
-    ui.painter().rect_filled(rect, 255, c().subtle);
-    let bar = match fraction {
-        Some(f) => Rect::from_min_size(rect.min, vec2((rect.width() * f).max(6.0), 6.0)),
-        None => {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(33));
-            let t = (ui.input(|i| i.time) * 0.7).fract() as f32;
-            let w = rect.width() * 0.3;
-            let x = rect.left() - w + (rect.width() + w) * t;
-            Rect::from_min_size(pos2(x, rect.top()), vec2(w, 6.0)).intersect(rect)
-        }
-    };
-    ui.painter().rect_filled(bar, 255, c().accent);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 4.0), Sense::hover());
+    if let Some(fraction) = fraction {
+        bar(ui.painter(), rect, response.id, fraction);
+        return;
+    }
+    ui.painter().rect_filled(rect, 2, c().subtle);
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(33));
+    let t = (ui.input(|i| i.time) * 0.7).fract() as f32;
+    let w = rect.width() * 0.3;
+    let x = rect.left() - w + (rect.width() + w) * egui::emath::easing::quadratic_in_out(t);
+    let part = Rect::from_min_size(pos2(x, rect.top()), vec2(w, rect.height())).intersect(rect);
+    ui.painter().rect_filled(part, 2, c().accent);
+}
+
+/// A bar in `rect` that moves smoothly up to `fraction`.
+pub fn bar(painter: &egui::Painter, rect: Rect, id: egui::Id, fraction: f32) {
+    // Forward only: the next file starts at nothing, it does not run back.
+    let fraction = fraction.clamp(0.0, 1.0);
+    let fraction = theme::glide(painter.ctx(), id.with("bar"), fraction).min(fraction);
+    painter.rect_filled(rect, 2, c().subtle);
+    let width = (rect.width() * fraction).max(rect.height());
+    painter.rect_filled(
+        Rect::from_min_size(rect.min, vec2(width, rect.height())),
+        2,
+        c().accent,
+    );
 }
 
 /// A dot and a word: a game's verdict.

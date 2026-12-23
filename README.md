@@ -2,7 +2,10 @@
 <h1 align="center">Arak</h1>
 <p align="center">Windows games on Apple silicon: Steam, Epic and your own, in one native app.</p>
 
-![The library, with a game to continue and covers from both stores](docs/images/library-night.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-night.jpg">
+  <img src="docs/images/library-day.jpg" alt="The library, with a game to continue and covers from both stores">
+</picture>
 
 Arak runs Windows games on a Mac with Wine and turns their Direct3D into Metal.
 It signs in to Steam and Epic, downloads the games you own, picks the graphics
@@ -35,8 +38,11 @@ starts.
 | **Graphics** | DXMT for Direct3D 10 and 11, Apple's D3DMetal for 11 and 12, DXVK for 9 to 11, WineD3D as the fallback. Chosen per game; change it when you know better. |
 | **Compatibility** | Reports on over a thousand games, anti-cheat warnings before you download, and known fixes applied on first launch. |
 | **Speed** | Msync, AVX through Rosetta, MetalFX in place of DLSS, a frame rate limit and Metal's performance display, per bottle. |
+| **Looks** | Paper by day and Ember by night, following your Mac, or any of the other sixteen themes of [rmhstudios.com](https://rmhstudios.com). |
 
 ![A game's page: how it runs, what others report, its files](docs/images/game.jpg)
+
+![Settings, with the six light and twelve dark themes](docs/images/themes.jpg)
 
 ## Good to know
 

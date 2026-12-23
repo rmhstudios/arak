@@ -96,7 +96,7 @@ if (location.hostname === 'www.epicgames.com' && location.pathname === '/id/api/
                     ui.allocate_exact_size(window.size(), egui::Sense::click());
                     ui.painter()
                         .rect_filled(window, 0.0, egui::Color32::from_black_alpha(90));
-                    theme::surface(ui.painter(), panel, 16);
+                    theme::surface(ui.painter(), panel, theme::CARD);
                     ui.painter().text(
                         panel.min + vec2(20.0, 26.0),
                         egui::Align2::LEFT_CENTER,

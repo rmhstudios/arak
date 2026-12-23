@@ -153,7 +153,11 @@ impl Core {
 
     /// The engine new bottles get: the chosen one, else the recommended.
     pub fn default_engine(&self) -> Option<Engine> {
-        let engines = self.engines();
+        self.default_engine_of(&self.engines())
+    }
+
+    /// The same from a list at hand, without reading the disk.
+    pub fn default_engine_of(&self, engines: &[Engine]) -> Option<Engine> {
         let chosen = self.settings().engine;
         engines
             .iter()

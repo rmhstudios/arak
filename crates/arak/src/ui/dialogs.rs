@@ -142,7 +142,7 @@ fn licence(app: &mut App, ctx: &egui::Context) {
         ui.add_space(6.0);
         egui::Frame::new()
             .fill(c().subtle)
-            .corner_radius(12)
+            .corner_radius(theme::CONTROL)
             .inner_margin(14)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
@@ -234,12 +234,20 @@ pub fn notices(app: &App, ctx: &egui::Context) {
     let mut close = None;
     for (i, notice) in notices.iter().rev().enumerate() {
         egui::Area::new(egui::Id::unique(("notice", notice.id)))
-            .anchor(Align2::CENTER_BOTTOM, vec2(116.0, -22.0 - i as f32 * 62.0))
+            .anchor(
+                Align2::CENTER_BOTTOM,
+                vec2(
+                    104.0,
+                    -22.0
+                        - theme::glide(ctx, egui::Id::unique(("notice-y", notice.id)), i as f32)
+                            * 58.0,
+                ),
+            )
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 egui::Frame::new()
                     .fill(c().text)
-                    .corner_radius(16)
+                    .corner_radius(theme::CARD)
                     .inner_margin(egui::Margin::symmetric(20, 13))
                     .shadow(ctx.global_style().visuals.popup_shadow)
                     .show(ui, |ui| {

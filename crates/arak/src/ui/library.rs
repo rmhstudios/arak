@@ -9,7 +9,7 @@ use super::theme::{self, c};
 use super::widgets::{self, Look};
 use super::{App, Page, icons};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Shelf {
     #[default]
     All,
@@ -35,15 +35,36 @@ pub fn verdict_color(v: Verdict) -> Color32 {
     }
 }
 
-/// Art in `rect`, cropped to fill it, or a halftone with the title.
+/// Art in `rect`, cropped to fill it, or the title until there is any.
 pub fn art(app: &App, ui: &Ui, rect: Rect, url: Option<&str>, title: &str, radius: u8) {
     let painter = ui.painter();
     let ppp = ui.ctx().pixels_per_point();
-    if let Some(url) = url
-        && let Picture::Ready(texture) =
-            app.images
-                .get(ui.ctx(), url, (rect.width() * ppp).ceil() as u32)
-    {
+    let picture = url.map(|url| {
+        let wide = (rect.width() * ppp).ceil() as u32;
+        (url, app.images.get(ui.ctx(), url, wide))
+    });
+    // Art that arrives while you look fades in over the title.
+    let ready = matches!(picture, Some((_, Picture::Ready(_))));
+    let shown = url.map_or(0.0, |url| {
+        ui.ctx().animate_bool(egui::Id::unique(("art", url)), ready)
+    });
+    if shown < 1.0 {
+        painter.rect_filled(rect, radius, c().subtle);
+        if rect.height() > 90.0 && !title.is_empty() {
+            let galley = painter.layout_job(widgets::display_job(
+                title,
+                15.0,
+                c().muted,
+                rect.width() - 24.0,
+            ));
+            painter.galley(
+                pos2(rect.left() + 12.0, rect.bottom() - 12.0 - galley.size().y),
+                galley,
+                c().muted,
+            );
+        }
+    }
+    if let Some((_, Picture::Ready(texture))) = picture {
         let size = texture.resolution_vec2();
         let (want, have) = (rect.aspect_ratio(), size.x / size.y);
         let uv = if have > want {
@@ -58,29 +79,8 @@ pub fn art(app: &App, ui: &Ui, rect: Rect, url: Option<&str>, title: &str, radiu
         egui::Image::from_texture(&texture)
             .uv(uv)
             .corner_radius(radius)
+            .tint(Color32::WHITE.gamma_multiply(shown))
             .paint_at(ui, rect);
-        return;
-    }
-    painter.rect_filled(rect, radius, c().subtle);
-    let r = rect.width().min(rect.height()) * 0.42;
-    theme::halftone(
-        &painter.with_clip_rect(rect.intersect(painter.clip_rect())),
-        rect.center() + vec2(0.0, -r * 0.15),
-        r,
-        c().edge.gamma_multiply(0.5),
-    );
-    if rect.height() > 90.0 && !title.is_empty() {
-        let galley = painter.layout_job(widgets::display_job(
-            title,
-            15.0,
-            c().text,
-            rect.width() - 24.0,
-        ));
-        painter.galley(
-            pos2(rect.left() + 12.0, rect.bottom() - 12.0 - galley.size().y),
-            galley,
-            c().text,
-        );
     }
 }
 
@@ -115,7 +115,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         if shown.is_empty() {
             empty(app, ui, games.is_empty());
         } else {
-            grid(app, ui, &shown);
+            let view = (app.library.shelf, app.library.show_hidden);
+            let id = ui.scope_id().with("shelf");
+            let t = theme::arrival(ui.ctx(), id, view);
+            ui.scope(|ui| {
+                ui.multiply_opacity(t);
+                grid(app, ui, &shown);
+            });
         }
     });
 }
@@ -129,43 +135,32 @@ fn hero(app: &mut App, ui: &mut Ui, games: &[Game]) {
         .iter()
         .filter(|g| g.installed && !g.hidden && g.source != Source::MacSteam)
         .max_by_key(|g| (g.last_played, g.minutes_played));
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 236.0), Sense::hover());
-    theme::surface(ui.painter(), rect, 24);
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(
+            ui.available_width(),
+            if recent.is_some() { 212.0 } else { 172.0 },
+        ),
+        Sense::hover(),
+    );
+    theme::surface(ui.painter(), rect, theme::CARD);
     let inside = rect.shrink(1.0);
     let picture = Rect::from_min_max(
         pos2(rect.left() + rect.width() * 0.40, inside.top()),
         inside.max,
     );
-    match recent {
-        Some(game) => {
-            art(app, ui, picture, game.hero.as_deref(), "", 23);
-            // The art comes out of the paper.
-            let surface = c().surface;
-            theme::fade(
-                ui.painter(),
-                Rect::from_min_max(
-                    picture.min,
-                    pos2(picture.left() + picture.width() * 0.45, picture.bottom()),
-                ),
-                surface,
-                surface.gamma_multiply(0.0),
-            );
-        }
-        None => {
-            let painter = ui.painter().with_clip_rect(inside);
-            theme::halftone(
-                &painter,
-                pos2(rect.right() - 170.0, rect.center().y),
-                150.0,
-                c().text.gamma_multiply(0.5),
-            );
-            theme::orbit_disc(
-                &painter,
-                pos2(rect.right() - 170.0, rect.center().y),
-                70.0,
-                c().accent,
-            );
-        }
+    if let Some(game) = recent {
+        art(app, ui, picture, game.hero.as_deref(), "", theme::CARD - 1);
+        // The art comes out of the paper.
+        let surface = c().surface;
+        theme::fade(
+            ui.painter(),
+            Rect::from_min_max(
+                picture.min,
+                pos2(picture.left() + picture.width() * 0.45, picture.bottom()),
+            ),
+            surface,
+            surface.gamma_multiply(0.0),
+        );
     }
     let inner = Rect::from_min_max(
         rect.min + vec2(28.0, 26.0),
@@ -174,22 +169,14 @@ fn hero(app: &mut App, ui: &mut Ui, games: &[Game]) {
     let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
     let ui = &mut child;
     let Some(game) = recent else {
-        widgets::display(ui, "Bring your games", 40.0);
+        widgets::display(ui, "Bring your games", 28.0);
         ui.add_space(2.0);
         widgets::muted(
             ui,
             "Sign in to Steam or Epic to see what you own, or drop a Windows program on this window.",
         );
         ui.add_space(12.0);
-        if widgets::button_sized(
-            ui,
-            Some(icons::STORE),
-            "Connect a store",
-            Look::Primary,
-            44.0,
-        )
-        .clicked()
-        {
+        if widgets::button_sized(ui, None, "Connect a store", Look::Primary, 40.0).clicked() {
             app.go(Page::Accounts);
         }
         return;
@@ -203,7 +190,7 @@ fn hero(app: &mut App, ui: &mut Ui, games: &[Game]) {
         .font(theme::strong(13.0))
         .color(c().accent),
     );
-    widgets::display(ui, &game.title, 38.0);
+    widgets::display(ui, &game.title, 30.0);
     ui.add_space(2.0);
     let mut facts = Vec::new();
     if game.minutes_played > 0 {
@@ -215,8 +202,8 @@ fn hero(app: &mut App, ui: &mut Ui, games: &[Game]) {
     widgets::muted(ui, facts.join("  ·  "));
     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
         ui.horizontal(|ui| {
-            super::game::main_action(app, ui, game, 44.0);
-            if widgets::button_sized(ui, None, "Details", Look::Outline, 44.0).clicked() {
+            super::game::main_action(app, ui, game, 40.0);
+            if widgets::button_sized(ui, None, "Details", Look::Outline, 40.0).clicked() {
                 app.go(Page::Game(game.key.clone()));
             }
         });
@@ -324,27 +311,32 @@ fn tile(app: &mut App, ui: &mut Ui, game: &Game, rect: Rect) {
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &game.title));
     let hover = ui.ctx().animate_bool(response.id, response.hovered());
     let cover = Rect::from_min_size(rect.min, vec2(rect.width(), rect.width() * 1.5))
-        .translate(vec2(0.0, -3.0 * hover));
-    theme::shadow(ui.painter(), cover, 14);
-    art(app, ui, cover, game.cover.as_deref(), &game.title, 14);
+        .translate(vec2(0.0, -2.0 * hover));
+    art(
+        app,
+        ui,
+        cover,
+        game.cover.as_deref(),
+        &game.title,
+        theme::CONTROL,
+    );
     ui.painter().rect_stroke(
         cover,
-        14,
-        egui::Stroke::new(1.0, c().text.gamma_multiply(0.10)),
+        theme::CONTROL,
+        egui::Stroke::new(1.0, c().text.gamma_multiply(0.10 + 0.25 * hover)),
         egui::StrokeKind::Inside,
     );
-    widgets::focus_ring(ui, &response, cover, 14);
+    widgets::focus_ring(ui, &response, cover, theme::CONTROL);
 
     let task = app.backend.task_for(&game.key);
     if let Some(task) = &task {
         let bar = Rect::from_min_max(
-            pos2(cover.left() + 10.0, cover.bottom() - 18.0),
-            pos2(cover.right() - 10.0, cover.bottom() - 10.0),
+            pos2(cover.left() + 12.0, cover.bottom() - 16.0),
+            pos2(cover.right() - 12.0, cover.bottom() - 12.0),
         );
-        ui.painter().rect_filled(bar.expand(4.0), 255, c().surface);
-        let mut child = ui.new_child(UiBuilder::new().max_rect(bar.shrink2(vec2(1.0, 1.0))));
-        let width = bar.width() - 2.0;
-        widgets::progress(&mut child, task.fraction(), width);
+        ui.painter().rect_filled(bar.expand(5.0), 5, c().surface);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(bar));
+        widgets::progress(&mut child, task.fraction(), bar.width());
     }
 
     let y = rect.top() + rect.width() * 1.5 + 8.0;
@@ -390,7 +382,7 @@ fn tile(app: &mut App, ui: &mut Ui, game: &Game, rect: Rect) {
                 c().accent
             };
             ui.painter()
-                .circle_filled(button.center(), 18.0, fill.gamma_multiply(show));
+                .rect_filled(button, theme::CONTROL, fill.gamma_multiply(show));
             ui.painter().text(
                 button.center() + vec2(1.0, 0.0),
                 Align2::CENTER_CENTER,

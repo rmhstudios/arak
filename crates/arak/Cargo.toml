@@ -28,6 +28,7 @@ tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "wgpu", "clipboard", "links"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAccessibility", "NSWorkspace"] }
 wry = "0.58"
 
 # Development only: the app is for the Mac, but its interface runs anywhere.

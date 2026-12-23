@@ -12,8 +12,9 @@
 The interface is [egui](https://github.com/emilk/egui) on wgpu. It repaints on
 input and when a task reports progress, and is idle while a game runs. Views
 read `ui::backend::State` and start work through `ui::backend::Backend`; nothing
-in a view blocks. Colours and type follow rmhstudios.com and live in
-`ui/theme.rs`.
+in a view blocks or reads the disk. Type, spacing and motion live in
+`ui/theme.rs`, and the colours, which are the themes of rmhstudios.com, in
+`ui/palettes.rs`. Motion is short, and off when macOS is set to reduce it.
 
 ## Trying things
 
@@ -52,7 +53,11 @@ time through `ARAK_VERSION`.
 A release holds `Arak-macos-arm64.dmg` for people, and `Arak-macos-arm64.zip`
 with `SHA256SUMS` for the updater, which looks for exactly those names.
 
-Pull requests build the same way, and then set Arak up on a real Mac: the
+GitHub's Macs are slow to come by, so the release takes one only to build, sign
+and pack. Linux does the linting, the Mac code included, and runs the tests.
+
+Pull requests build the same way and use two more Macs, which no release waits
+for. One runs the tests. The other takes the packed app and sets it up: the
 engine, a bottle, a Windows command, the Steam client, and pictures of the app
 (the `engine-run` artifact).
 

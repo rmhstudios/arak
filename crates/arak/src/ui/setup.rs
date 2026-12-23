@@ -3,7 +3,7 @@
 use arak_core::engine::Manifest;
 use arak_core::system;
 use arak_core::task::human_bytes;
-use eframe::egui::{self, Rect, Ui, UiBuilder, pos2, vec2};
+use eframe::egui::{self, Rect, Ui, UiBuilder, vec2};
 
 use super::theme::{self, c};
 use super::widgets::{self, Look};
@@ -39,38 +39,15 @@ fn machine(app: &App, ui: &Ui) -> Machine {
 pub fn show(app: &mut App, ui: &mut Ui) {
     let whole = ui.max_rect();
     let m = machine(app, ui);
-    let size = vec2((whole.width() - 96.0).min(1000.0), 500.0);
-    let card = Rect::from_center_size(whole.center(), size);
-    theme::surface(ui.painter(), card, 28);
-
-    // Glass on the right: clear above, clouded below.
-    let art = ui.painter().with_clip_rect(card.shrink(1.0));
-    let center = pos2(card.right() - card.width() * 0.22, card.center().y);
+    let inner = Rect::from_center_size(whole.center(), vec2(480.0, 470.0));
     let task = app.backend.task_for("setup");
-    let turn = ui.input(|i| i.time) as f32 * 0.25;
-    let progress = task.as_ref().map(|t| t.fraction().unwrap_or(0.0));
-    if task.is_some() {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(33));
-    }
-    theme::dial(
-        &art,
-        center,
-        card.width() * 0.135,
-        if task.is_some() { turn } else { 0.6 },
-        progress,
-    );
-
-    let inner = Rect::from_min_max(
-        card.min + vec2(44.0, 44.0),
-        pos2(card.left() + card.width() * 0.57, card.bottom() - 40.0),
-    );
     let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
     let ui = &mut child;
+    ui.set_opacity(theme::arrival(ui.ctx(), ui.scope_id().with("setup"), ()));
     let (r, _) = ui.allocate_exact_size(vec2(32.0, 32.0), egui::Sense::hover());
     mark(ui.painter(), r.center(), 18.0);
     ui.add_space(14.0);
-    widgets::display(ui, "Windows games,\non your Mac.", 46.0);
+    widgets::display(ui, "Windows games,\non your Mac.", 38.0);
     ui.add_space(4.0);
     widgets::muted(
         ui,
@@ -139,7 +116,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     Some(icons::DOWNLOAD),
                     "Set up Arak",
                     Look::Primary,
-                    46.0,
+                    40.0,
                 )
                 .clicked()
                 {

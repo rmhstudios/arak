@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::{Context as _, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -130,10 +131,15 @@ impl Manifest {
     /// recommended first: the newest Wine line, with the build made for this
     /// macOS ahead of the general one.
     pub fn catalogue(macos: (u32, u32)) -> Vec<Manifest> {
-        BUNDLED
-            .iter()
-            .map(|json| Self::parse(json).expect("bundled manifests are checked by tests"))
+        static ALL: LazyLock<Vec<Manifest>> = LazyLock::new(|| {
+            BUNDLED
+                .iter()
+                .map(|json| Manifest::parse(json).expect("bundled manifests are checked by tests"))
+                .collect()
+        });
+        ALL.iter()
             .filter(|m| system::parse_version(&m.min_macos).is_some_and(|min| min <= macos))
+            .cloned()
             .collect()
     }
 

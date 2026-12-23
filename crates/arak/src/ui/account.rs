@@ -82,11 +82,9 @@ fn owned(count: usize) -> String {
 fn signed_in(ui: &mut Ui, store: &str, about: &str) -> bool {
     let mut out = false;
     ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(66.0, 56.0), Sense::hover());
-        theme::orbit_disc(ui.painter(), r.center(), 20.0, c().success);
-        widgets::icon(ui.painter(), r.center(), icons::CHECK, 18.0, c().text);
+        let (r, _) = ui.allocate_exact_size(vec2(24.0, 44.0), Sense::hover());
+        widgets::icon(ui.painter(), r.center(), icons::CHECK, 18.0, c().success);
         ui.vertical(|ui| {
-            ui.add_space(5.0);
             widgets::heading(ui, store);
             widgets::muted(ui, about);
         });
@@ -175,7 +173,7 @@ fn qr_panel(app: &App, ui: &Ui, rect: Rect, response: &egui::Response, login: &S
     let painter = ui.painter();
     painter.rect(
         rect,
-        16,
+        theme::CARD,
         Color32::WHITE,
         egui::Stroke::new(1.0, c().border),
         egui::StrokeKind::Inside,
@@ -199,7 +197,6 @@ fn qr_panel(app: &App, ui: &Ui, rect: Rect, response: &egui::Response, login: &S
         }
         return;
     }
-    theme::halftone(painter, rect.center(), 84.0, ink.gamma_multiply(0.22));
     let label = if matches!(login, SteamLogin::Idle) {
         "Show QR code"
     } else {
@@ -220,7 +217,7 @@ fn qr_panel(app: &App, ui: &Ui, rect: Rect, response: &egui::Response, login: &S
         ink,
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-    widgets::focus_ring(ui, response, rect, 16);
+    widgets::focus_ring(ui, response, rect, theme::CARD);
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
