@@ -1,0 +1,148 @@
+{
+  "id": "x64-sikarugir10.0_6-r30",
+  "displayName": "Wine 10.0 (Sikarugir) r30",
+  "arch": "x86_64",
+  "minMacOS": "14.0",
+  "requires": [
+    "rosetta2"
+  ],
+  "baseEnv": {
+    "WINEDEBUG": "fixme-all",
+    "DYLD_FALLBACK_LIBRARY_PATH": "${frameworks}:${frameworks}/GStreamer.framework/Versions/1.0/lib",
+    "DYLD_FALLBACK_FRAMEWORK_PATH": "${frameworks}",
+    "GST_PLUGIN_PATH": "${frameworks}/GStreamer.framework/Versions/1.0/lib/gstreamer-1.0"
+  },
+  "components": {
+    "wine": {
+      "kind": "engine",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/inputs-sikarugir-v1.0/WS12WineSikarugir10.0_6.tar.xz",
+      "sha256": "9da7ee0cbf386522f3a9906943726d9c3c125dbbd9ab120e3cde80e88d6091b2",
+      "size": 166304096,
+      "license": "LGPL-2.1+",
+      "version": "wine-10.0 (Sikarugir) revision 6",
+      "extract": {
+        "strip": "wswine.bundle",
+        "into": "engine"
+      }
+    },
+    "runtime": {
+      "kind": "frameworks",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/inputs-sikarugir-v1.0/Template-1.0.11.tar.xz",
+      "sha256": "9fa15479e7ff6abd99c1d07be285fb95f41fc6991586502427152b1f7d6ccb8a",
+      "size": 84533420,
+      "license": "mixed (LGPL-2.1 GStreamer, Apache-2.0 MoltenVK, LGPL gnutls, ...)",
+      "extract": {
+        "subpath": "Template-1.0.11.app/Contents/Frameworks",
+        "into": "frameworks"
+      }
+    },
+    "dxmt": {
+      "kind": "renderer",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/dxmt-highball-20261017T231707Z-331c552/dxmt-highball-20261017T231707Z-331c552.tar.gz",
+      "sha256": "89e731b81cc1ef741accb2e707159f121ed822a083f14f16da445cd8dbbf4703",
+      "size": 18928717,
+      "license": "MIT (Highball branch of DXMT: SwapDeviceContextState, cross-process opt-in)",
+      "extract": {
+        "into": "renderers/dxmt/wine",
+        "subpath": "highball"
+      }
+    },
+    "d3dmetal-tsshim": {
+      "kind": "renderer",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/d3dmetal-tsshim-20260915/d3dmetal-tsshim-20260915.tar.xz",
+      "sha256": "453f33ef1442ec8d24e9a44d901d35d4d07431c05ae8318c30567facc78d9ef3",
+      "size": 46116,
+      "license": "MIT",
+      "version": "20260915",
+      "order": 1,
+      "extract": {
+        "subpath": "renderers/d3dmetal-tsshim/wine",
+        "into": "renderers/d3dmetal-tsshim/wine"
+      }
+    },
+    "winetricks": {
+      "kind": "tool",
+      "url": "https://raw.githubusercontent.com/Winetricks/winetricks/5a59ea07513b24093bd90fad943ecf9543cf05bc/src/winetricks",
+      "sha256": "f35c29737ca08a583569e6a3752d52fbe23333c5acfad5f16c4177d25eaf3f4b",
+      "license": "LGPL-2.1"
+    },
+    "moltenvk": {
+      "kind": "runtime",
+      "url": "https://github.com/gauthierpiarrette/highball/releases/download/engine-components/moltenvk-1.4.1-shadow-import-1-shadow-readback-1-x86_64.tar.gz",
+      "sha256": "4ad96a8ea08e0d3a6def2bfb6e0c427b2ce20a4109a0cb431f14957f7a721779",
+      "size": 1679215,
+      "license": "Apache-2.0",
+      "version": "1.4.1+shadow-import-1+shadow-readback-1",
+      "order": 1,
+      "extract": {
+        "subpath": "libMoltenVK.dylib",
+        "into": "frameworks/libMoltenVK.dylib"
+      }
+    },
+    "d9vk-modern": {
+      "kind": "renderer",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/d9vk-dxvk-macos-3.1-20260916/d9vk-dxvk-macos-3.1-20260916.tar.xz",
+      "sha256": "0fabdffde07ef1ef041e95181ca1507db96919cf70acfa91a15c159718ad7611",
+      "size": 9766808,
+      "license": "zlib",
+      "version": "dxvk-macos-3.1-20260916",
+      "order": 1,
+      "extract": {
+        "subpath": "renderers/d9vk/wine",
+        "into": "renderers/d9vk-modern/wine"
+      }
+    },
+    "winemac": {
+      "kind": "patch",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/winemac-focus-20261006/winemac-focus-20261006.tar.xz",
+      "sha256": "5bf89e7c5c1309d2e4d53c40d70ef98bba33b7d9dbff4e0976524ac537949f08",
+      "size": 162264,
+      "license": "LGPL-2.1+ (Wine; the changes in source form are spike/patches/winemac-sikarugir10.0-focus.patch and spike/patches/winemac-sikarugir10.0-retina.patch)",
+      "version": "20261006",
+      "order": 1,
+      "extract": {
+        "subpath": "winemac.so",
+        "into": "engine/lib/wine/x86_64-unix/winemac.so"
+      }
+    },
+    "wineserver": {
+      "kind": "patch",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/wine10-dep-20261003/wine10-dep-20261003.tar.xz",
+      "sha256": "be0a6de062b21b111c38aaaded76160c75ba3c167f7f6740b31cff3b8902a298",
+      "size": 434608,
+      "license": "LGPL-2.1+ (Wine; the same change in source form, for the CrossOver tree, is highball-engine's patches/0014-msync-unregister-early-return.patch, and for the DEP edit patches/0013-ntdll-nx-compat-from-main-image-permanent-under-rosetta.patch)",
+      "version": "20261003",
+      "order": 1,
+      "extract": {
+        "subpath": "wineserver",
+        "into": "engine/bin/wineserver"
+      }
+    },
+    "ntdll-unix": {
+      "kind": "patch",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/wine10-dep-20261003/wine10-dep-20261003.tar.xz",
+      "sha256": "be0a6de062b21b111c38aaaded76160c75ba3c167f7f6740b31cff3b8902a298",
+      "size": 434608,
+      "license": "LGPL-2.1+ (Wine; the same change in source form, for the CrossOver tree, is highball-engine's patches/0014-msync-unregister-early-return.patch, and for the DEP edit patches/0013-ntdll-nx-compat-from-main-image-permanent-under-rosetta.patch)",
+      "version": "20261003",
+      "order": 1,
+      "extract": {
+        "subpath": "ntdll.so",
+        "into": "engine/lib/wine/x86_64-unix/ntdll.so"
+      }
+    },
+    "audiobuf": {
+      "kind": "runtime",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/audiobuf-20261103/audiobuf-20261103.tar.xz",
+      "sha256": "617b8feb3651227c9c27419e4dc58835e8ca471ef7ce3b13b0ddaea7c067454f",
+      "size": 8124,
+      "license": "MIT (Highball's own, source spike/audiobuf/audiobuf.c)",
+      "version": "20261103",
+      "order": 1,
+      "extract": {
+        "subpath": "libhbaudiobuf.dylib",
+        "into": "frameworks/libhbaudiobuf.dylib"
+      }
+    }
+  }
+}

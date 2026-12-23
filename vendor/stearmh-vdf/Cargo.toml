@@ -1,0 +1,14 @@
+[package]
+name = "stearmh-vdf"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rmhstudios/steam"
+authors = ["STEArMh contributors"]
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror = "2.0.21"

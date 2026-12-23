@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Arak</string>
+	<key>CFBundleExecutable</key>
+	<string>arak</string>
+	<key>CFBundleIconFile</key>
+	<string>Arak</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.rmhstudios.arak</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Arak</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.games</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>RMH Studios. GPL-3.0-or-later.</string>
+	<!-- macOS asks these in Arak's name when a game wants them. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>A game wants to use the microphone, for voice chat for example.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>A game wants to use the camera.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Games use Bluetooth to reach your controllers.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Games look for others on your network to play with.</string>
+</dict>
+</plist>

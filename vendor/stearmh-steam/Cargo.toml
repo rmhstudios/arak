@@ -1,0 +1,45 @@
+[package]
+name = "stearmh-steam"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rmhstudios/steam"
+authors = ["STEArMh contributors"]
+
+[lints]
+workspace = true
+
+[dependencies]
+aes = "0.8"
+base64 = "0.23.1"
+bytes = "1.12.2"
+cbc = { version = "0.1", features = ["alloc", "block-padding"] }
+crc32fast = "1.5.6"
+ecb = { version = "0.1", features = ["alloc", "block-padding"] }
+flate2 = "1.1.11"
+futures-util = { version = "0.3.34", features = ["sink"] }
+hex = "0.4.3"
+lzma-rs = "0.3.0"
+prost = "0.14.6"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "gzip", "query", "form", "rustls", "http2"] }
+rsa = { version = "0.10.0", features = ["pkcs1v15"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
+rustls-platform-verifier = "0.7.1"
+ruzstd = "0.9.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha1 = "0.11.0"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs", "io-util"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "handshake"] }
+tracing = "0.1.45"
+url = "2.5.9"
+stearmh-proto = { version = "0.1.0", path = "../stearmh-proto" }
+stearmh-vdf = { version = "0.1.0", path = "../stearmh-vdf" }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

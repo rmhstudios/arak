@@ -1,0 +1,42 @@
+[package]
+name = "arak-core"
+description = "Engines, bottles, launching and stores behind Arak"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+reqwest.workspace = true
+base64 = "0.23.1"
+cab = "0.6"
+crc32fast = "1.5.6"
+directories = "6.0.0"
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+futures-util = "0.3.34"
+hex = "0.4.3"
+keyring = "4.2"
+libc = "0.2.180"
+lzma-rust2 = "0.27"
+sha1 = "0.11.0"
+sha2 = "0.11.0"
+tar = "0.4.44"
+stearmh-library = { path = "../../vendor/stearmh-library" }
+stearmh-steam = { path = "../../vendor/stearmh-steam" }
+stearmh-vdf = { path = "../../vendor/stearmh-vdf" }
+
+[dev-dependencies]
+hmac = "0.13.0"
+tempfile = "3.27.0"

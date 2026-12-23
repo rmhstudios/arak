@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      version: 0.0.0
+      try: true
+    secrets:
+      STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
+      STEAM_PASSWORD: ${{ secrets.STEAM_PASSWORD }}
+      STEAM_SHARED_SECRET: ${{ secrets.STEAM_SHARED_SECRET }}
+
+  # A real sign-in, with an account kept for this. Pull requests from forks get
+  # no secrets, so it does nothing there. No cache and no third-party actions:
+  # nothing but Arak's own build should run next to these secrets.
+  steam:
+    name: Sign in to Steam
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Steam takes each code once, so two runs must not overlap.
+    concurrency:
+      group: steam-account
+      cancel-in-progress: false
+    env:
+      HAS_ACCOUNT: ${{ secrets.STEAM_USERNAME != '' && secrets.STEAM_PASSWORD != '' && secrets.STEAM_SHARED_SECRET != '' }}
+    steps:
+      # Names only. GitHub shows variables in the open, so a password saved as
+      # one has to go.
+      - name: Look for the account
+        env:
+          MISSING: ${{ secrets.STEAM_USERNAME == '' && 'STEAM_USERNAME' || '' }} ${{ secrets.STEAM_PASSWORD == '' && 'STEAM_PASSWORD' || '' }} ${{ secrets.STEAM_SHARED_SECRET == '' && 'STEAM_SHARED_SECRET' || '' }}
+          EXPOSED: ${{ vars.STEAM_PASSWORD != '' && 'STEAM_PASSWORD' || '' }} ${{ vars.STEAM_SHARED_SECRET != '' && 'STEAM_SHARED_SECRET' || '' }}
+        run: |
+          if [ -n "${EXPOSED// }" ]; then
+            echo "::error title=Not secret::Saved as variables, which GitHub does not hide: $EXPOSED. Delete them, change the password, and add them as secrets"
+            exit 1
+          fi
+          if [ -n "${MISSING// }" ]; then
+            echo "::notice title=Steam sign-in not tested::These secrets are not set: $MISSING"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ env.HAS_ACCOUNT == 'true' }}
+        with:
+          persist-credentials: false
+      - if: ${{ env.HAS_ACCOUNT == 'true' }}
+        run: |
+          rustup toolchain install
+          cargo test --package arak-core --lib --locked --no-run
+      - name: Sign in, read the library, download a build
+        if: ${{ env.HAS_ACCOUNT == 'true' }}
+        env:
+          ARAK_TEST_STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
+          ARAK_TEST_STEAM_PASSWORD: ${{ secrets.STEAM_PASSWORD }}
+          ARAK_TEST_STEAM_SHARED_SECRET: ${{ secrets.STEAM_SHARED_SECRET }}
+        run: cargo test --package arak-core --lib --locked -- --ignored --exact --nocapture steam::tests::steam_account_live

@@ -1,0 +1,18 @@
+[package]
+name = "stearmh-proto"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rmhstudios/steam"
+authors = ["STEArMh contributors"]
+
+[lints]
+workspace = true
+
+[dependencies]
+prost = "0.14.6"
+
+[build-dependencies]
+prost-build = "0.14.6"
+protoc-bin-vendored = "3.3.0"

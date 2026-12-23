@@ -1,0 +1,22 @@
+[package]
+name = "stearmh-library"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rmhstudios/steam"
+authors = ["STEArMh contributors"]
+
+[lints]
+workspace = true
+
+[dependencies]
+directories = "6.0.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tracing = "0.1.45"
+stearmh-vdf = { version = "0.1.0", path = "../stearmh-vdf" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
