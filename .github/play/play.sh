@@ -60,6 +60,10 @@ for pid in map(int, subprocess.check_output(["ps", "-axo", "pid="]).split()):
         print(pid, raw.raw[:min(size.value, 6000)])
 PY
 }
+lit() { # over a few seconds: games fade to black between scenes
+  for _ in 1 2 3 4; do "$hand" lit && return; sleep 2; done
+  return 1
+}
 shows() { "$hand" windows 2> /dev/null | grep -qi -- "$1"; }
 configure() { # configure file python-statement about c
   python3 - "$ARAK_HOME/$1" "$2" <<'PY'
@@ -96,7 +100,7 @@ play() { # play name tries: plays and looks at it every ten seconds
   done
   processes "$1-end"
   kill -0 "$app" 2> /dev/null && grep -q Playing "$PRIVATE/$1.txt" &&
-    shows helltaker && ! shows "helltaker configuration"
+    shows helltaker && ! shows "helltaker configuration" && lit
   local ok=$?
   stop "$app"
   mkdir -p "$PRIVATE/$1"
@@ -178,6 +182,14 @@ configure bottles/Main/bottle.json "c['sync'] = 'msync'"
 if [ $ok = 0 ]; then
   play steam 24
   result "play it through the Steam client" $?
+  # Known to go black. It can stay off until this says otherwise.
+  arak bottle set Main --steam-overlay true
+  if play overlay 24; then
+    echo "note    Steam's overlay works with it"
+  else
+    echo "note    Steam's overlay still breaks it"
+  fi
+  arak bottle set Main --steam-overlay false
 fi
 
 cp -R "$steam/logs" "$PRIVATE/steam-logs" 2> /dev/null

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, bail, ensure};
 
-use crate::bottle::{Bottle, Env, Sync};
+use crate::bottle::{Bottle, Env, NO_STEAM_OVERLAY, Sync};
 use crate::engine::Engine;
 use crate::paths::Paths;
 use crate::renderer::Renderer;
@@ -483,6 +483,7 @@ impl Processes {
             "WINEESYNC",
             "WINEDLLPATH_PREPEND",
             "CX_D3DMETALPATH",
+            "WINEDLLOVERRIDES",
         ] {
             if let Some(value) = server.variable(key) {
                 env.insert(key.to_owned(), value.to_owned());
@@ -495,7 +496,13 @@ impl Processes {
 
 /// Whether two environments give programs other graphics or sync settings.
 fn differs(live: &Env, wanted: &Env) -> bool {
+    // Games get their environment from Steam, so a running one has to match.
+    let no_overlay = |env: &Env| {
+        env.get("WINEDLLOVERRIDES")
+            .is_some_and(|v| v.contains(NO_STEAM_OVERLAY))
+    };
     Sync::of(live) != Sync::of(wanted)
+        || no_overlay(live) != no_overlay(wanted)
         || ["WINEDLLPATH_PREPEND", "CX_D3DMETALPATH"]
             .iter()
             .any(|k| live.get(*k) != wanted.get(*k))

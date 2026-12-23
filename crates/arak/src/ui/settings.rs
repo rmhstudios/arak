@@ -133,7 +133,11 @@ fn themes(ui: &mut Ui, chosen: &Theme, night: bool) -> Option<&'static str> {
     const GAP: f32 = 12.0;
     let all: Vec<&'static Theme> = THEMES.iter().filter(|t| t.colors.night == night).collect();
     let width = ui.available_width();
-    let columns = ((width + GAP) / (132.0 + GAP)).floor().max(2.0);
+    // Numbers that divide both lists, so that no row is left with one.
+    let columns = [6.0, 3.0]
+        .into_iter()
+        .find(|n| (width + GAP) / n - GAP >= 112.0)
+        .unwrap_or(2.0);
     let size = vec2((width - GAP * (columns - 1.0)) / columns, 100.0);
     let columns = columns as usize;
     let rows = all.len().div_ceil(columns) as f32;

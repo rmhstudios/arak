@@ -1,6 +1,7 @@
 // Looks at the screen, clicks and types: what `play.sh` needs to use a Windows
 // program the way a person would.
 import AppKit
+import ImageIO
 import Vision
 
 // Wine reads key codes, not characters. US layout: each key with and without
@@ -42,8 +43,8 @@ func click(_ at: CGPoint) {
     }
 }
 
-/// The text on the screen and the middle of each piece, in points.
-func texts() -> [(String, CGPoint)] {
+/// Takes a picture of the screen, for `use` to read.
+func photograph<T>(_ use: (String) -> T) -> T {
     let file = NSTemporaryDirectory() + "hand.png"
     let camera = Process()
     camera.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
@@ -51,9 +52,36 @@ func texts() -> [(String, CGPoint)] {
     try? camera.run()
     camera.waitUntilExit()
     defer { try? FileManager.default.removeItem(atPath: file) }
+    return use(file)
+}
+
+/// How bright the brightest spot on the screen is, from 0 to 255.
+func brightest() -> UInt8 {
+    let (width, height) = (128, 96)
+    var spots = [UInt8](repeating: 0, count: width * height)
+    photograph { file in
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: file) as CFURL, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { return }
+        spots.withUnsafeMutableBytes { bytes in
+            let small = CGContext(
+                data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            small?.interpolationQuality = .medium
+            small?.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+    }
+    return spots.max() ?? 0
+}
+
+/// The text on the screen and the middle of each piece, in points.
+func texts() -> [(String, CGPoint)] {
     let request = VNRecognizeTextRequest()
     request.usesLanguageCorrection = false
-    try? VNImageRequestHandler(url: URL(fileURLWithPath: file)).perform([request])
+    photograph { file in
+        try? VNImageRequestHandler(url: URL(fileURLWithPath: file)).perform([request])
+    }
     let screen = CGDisplayBounds(CGMainDisplayID())
     return (request.results ?? []).compactMap { found in
         guard let text = found.topCandidates(1).first?.string else { return nil }
@@ -80,6 +108,9 @@ case "windows":
     }
 case "read":
     for (text, at) in texts() { print("\(Int(at.x)) \(Int(at.y))\t\(text)") }
+case "lit":
+    // Fails when the screen is black.
+    exit(brightest() > 40 ? 0 : 1)
 case "tap":
     // tap TEXT [DOWN]: clicks the first piece of text that holds TEXT, or
     // DOWN points below it.
