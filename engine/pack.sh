@@ -9,6 +9,15 @@ out=$WORK/out dist=$WORK/dist
 rm -rf "$dist" "$out/renderers" "$WORK/pack"
 mkdir -p "$dist" "$WORK/pack/dxmt" "$WORK/pack/dxvk" "$out/renderers/dxmt" "$out/renderers/dxvk/wine"
 
+# Each Mac library is the other half of a Windows one.
+wine=$out/engine/lib/wine
+for f in "$wine"/x86_64-unix/*.so; do
+  name=$(basename "$f" .so)
+  for half in x86_64-windows i386-windows; do
+    compgen -G "$wine/$half/$name.*" > /dev/null || { echo "$half has no $name"; exit 1; }
+  done
+done
+
 cp -R "$WORK"/gstreamer/lib/. "$out/frameworks/"
 
 tar -xzf "$(fetch dxmt)" -C "$WORK/pack/dxmt" --strip-components 1

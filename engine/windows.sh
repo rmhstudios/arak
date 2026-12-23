@@ -5,9 +5,10 @@
 wine_source
 mkdir -p "$WORK/windows" && cd "$WORK/windows"
 if [ ! -f Makefile ]; then
-  # The two Mac drivers have a Windows half too, which configure leaves out on
-  # other systems.
-  enable_winemac_drv=yes enable_winecoreaudio_drv=yes ../wine/configure \
+  # These have a Windows half too, which configure leaves out where the library
+  # behind the other half is missing.
+  enable_winemac_drv=yes enable_winecoreaudio_drv=yes enable_winegstreamer=yes \
+    enable_opencl=yes enable_winscard=yes ../wine/configure \
     --prefix=/engine --enable-archs=i386,x86_64 --with-mingw \
     "${without[@]}" --without-gstreamer --without-opengl --without-sdl --without-vulkan \
     i386_CFLAGS="$flags32"
