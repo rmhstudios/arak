@@ -4,9 +4,11 @@
 //! Playing goes through Valve's own Windows client in the bottle, which most
 //! games check for. It keeps its own sign-in, separate from Arak's.
 
-use std::collections::BTreeMap;
+mod product;
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context as _, bail, ensure};
@@ -14,13 +16,17 @@ use serde::{Deserialize, Serialize};
 use stearmh_library::{InstalledApp, LibraryFolder, state};
 use stearmh_steam::auth::{AuthSession, Confirmation, Tokens};
 use stearmh_steam::client::{LogonCredentials, SteamClient};
-use stearmh_steam::content::{self, CancelToken, Phase, Progress, TargetOs};
+use stearmh_steam::content::{self, CancelToken, DepotJob, InstallPlan, Phase, Progress};
+use stearmh_vdf::KeyValues;
 
 use crate::bottle::Bottle;
+use crate::dlc::{Choice, Extras};
 use crate::paths::{Paths, read_json, write_json};
 use crate::secrets;
 use crate::system;
 use crate::task::Task;
+pub use product::Product;
+use product::{Addon, Kept};
 
 /// A game the account owns, as kept in the cache.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -56,7 +62,22 @@ pub struct Steam {
     session: tokio::sync::Mutex<Option<(SteamClient, String)>>,
     /// The library folder list is read and written around installs.
     files: Mutex<()>,
+    /// Packages the account has, and the apps and add-ons in them.
+    owned: tokio::sync::Mutex<Option<Licences>>,
 }
+
+type Licences = (Vec<u32>, Arc<HashSet<u32>>);
+
+/// Product info of every game in the library, as kept in the cache.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Products {
+    fetched: u64,
+    games: BTreeMap<u32, Product>,
+}
+
+/// Steam retests games and studios port them, but not by the hour.
+const PRODUCTS_LAST: u64 = 24 * 3600;
 
 fn refresh_name(account: &str) -> String {
     format!("steam:refresh:{account}")
@@ -68,6 +89,7 @@ impl Steam {
             paths: paths.clone(),
             session: tokio::sync::Mutex::default(),
             files: Mutex::default(),
+            owned: tokio::sync::Mutex::default(),
         }
     }
 
@@ -200,6 +222,7 @@ impl Steam {
             let _ = client.logoff();
         }
         secrets::delete(&refresh_name(account));
+        *self.owned.lock().await = None;
         let _ = std::fs::remove_file(self.library_file());
     }
 
@@ -222,7 +245,140 @@ impl Steam {
             })
             .collect();
         write_json(&self.library_file(), &games)?;
+        let ids: Vec<u32> = games.iter().map(|g| g.app_id).collect();
+        if let Err(e) = self.refresh_products(&client, &ids).await {
+            tracing::warn!("product info not refreshed: {e:#}");
+        }
         Ok(games)
+    }
+
+    fn products_file(&self) -> PathBuf {
+        self.paths.home.join("steam-products.json")
+    }
+
+    /// What Steam says about each game in the library, as last fetched.
+    pub fn products(&self) -> BTreeMap<u32, Product> {
+        read_json::<Products>(&self.products_file())
+            .unwrap_or_default()
+            .games
+    }
+
+    async fn refresh_products(&self, client: &SteamClient, ids: &[u32]) -> anyhow::Result<()> {
+        let mut kept: Products = read_json(&self.products_file()).unwrap_or_default();
+        let fresh = system::now().saturating_sub(kept.fetched) < PRODUCTS_LAST;
+        let wanted: Vec<u32> = ids
+            .iter()
+            .copied()
+            .filter(|id| !fresh || !kept.games.contains_key(id))
+            .collect();
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        for part in wanted.chunks(100) {
+            let mut info = client.app_info(part).await?;
+            for id in part {
+                // Kept even when Steam says nothing, so as not to ask each time.
+                let product = info.remove(id).map(|app| Product::read(&app));
+                kept.games.insert(*id, product.unwrap_or_default());
+            }
+        }
+        if !fresh {
+            kept.fetched = system::now();
+        }
+        write_json(&self.products_file(), &kept)
+    }
+
+    /// Everything the account owns, add-ons included. `None` when Steam does
+    /// not say, as for an anonymous session.
+    async fn owned(&self, client: &SteamClient) -> Option<Arc<HashSet<u32>>> {
+        let mut kept = self.owned.lock().await;
+        let licences = match client.licenses().await {
+            Ok(licences) => licences,
+            Err(e) => {
+                tracing::warn!("Steam sent no licences: {e}");
+                return None;
+            }
+        };
+        let packages: Vec<u32> = licences.iter().map(|l| l.package_id).collect();
+        // A purchase makes Steam send a new list.
+        if let Some((_, owned)) = kept.as_ref().filter(|(p, _)| *p == packages) {
+            return Some(owned.clone());
+        }
+        match client.apps_in(&licences).await {
+            Ok(owned) => {
+                let owned = Arc::new(owned);
+                *kept = Some((packages, owned.clone()));
+                Some(owned)
+            }
+            Err(e) => {
+                tracing::warn!("could not read the licences: {e}");
+                None
+            }
+        }
+    }
+
+    /// Product info of a game's add-ons, or of those in `only`.
+    async fn addon_infos(
+        client: &SteamClient,
+        apps: &[&KeyValues],
+        only: Option<&HashSet<u32>>,
+    ) -> anyhow::Result<BTreeMap<u32, KeyValues>> {
+        let mut ids: Vec<u32> = apps.iter().flat_map(|a| content::listed_dlc(a)).collect();
+        ids.retain(|id| only.is_none_or(|o| o.contains(id)));
+        let mut out = BTreeMap::new();
+        for part in ids.chunks(100) {
+            out.extend(client.app_info(part).await?);
+        }
+        Ok(out)
+    }
+
+    fn addons_file(&self, app_id: u32) -> PathBuf {
+        self.paths.home.join(format!("steam/{app_id}.dlc.json"))
+    }
+
+    fn kept_file(&self, app_id: u32) -> PathBuf {
+        self.paths.home.join(format!("steam/{app_id}.files.json"))
+    }
+
+    /// Asks Steam which add-ons a game has and which the account owns.
+    pub async fn look_up_dlc(&self, account: &str, app_id: u32) -> anyhow::Result<()> {
+        let client = self.client(account).await?;
+        let owned = self.owned(&client).await;
+        self.look_up_dlc_with(&client, app_id, owned.as_deref())
+            .await
+    }
+
+    async fn look_up_dlc_with(
+        &self,
+        client: &SteamClient,
+        app_id: u32,
+        owned: Option<&HashSet<u32>>,
+    ) -> anyhow::Result<()> {
+        let app = client
+            .app_info(&[app_id])
+            .await?
+            .remove(&app_id)
+            .context("Steam does not know this game")?;
+        let infos = Self::addon_infos(client, &[&app], None).await?;
+        // A game with no Windows version has no add-ons to install.
+        let addons = product::whole_plan(app_id, &app, &infos)
+            .map(|plan| product::addons(&app, &infos, &plan, owned))
+            .unwrap_or_default();
+        write_json(&self.addons_file(app_id), &addons)
+    }
+
+    /// A game's add-ons and Mac version, from the last look-up.
+    pub fn extras(&self, app_id: u32, title: &str, bottle: Option<&Bottle>) -> Extras {
+        let addons: Vec<Addon> = read_json(&self.addons_file(app_id)).unwrap_or_default();
+        let product = self.products().remove(&app_id).unwrap_or_default();
+        let app = bottle.and_then(|b| installed(b).remove(&app_id));
+        let kept = read_json(&self.kept_file(app_id)).unwrap_or_default();
+        product::extras(title, product, &addons, app.as_ref(), &kept)
+    }
+
+    /// Forgets what only mattered while the game was installed.
+    pub fn forget(&self, app_id: u32) {
+        let _ = std::fs::remove_file(self.kept_file(app_id));
     }
 
     /// Adds a game that costs nothing to the account, as Play does in Steam's
@@ -249,7 +405,8 @@ impl Steam {
         write_json(&self.library_file(), &games)
     }
 
-    /// Which of these installs have a newer public build.
+    /// Which of these installs have a newer public build, or lack an add-on
+    /// bought since.
     pub async fn updates(
         &self,
         account: &str,
@@ -259,36 +416,47 @@ impl Steam {
             return Ok(Vec::new());
         }
         let client = self.client(account).await?;
-        let ids: Vec<u32> = installed.iter().map(|a| a.app_id).collect();
+        let owned = self.owned(&client).await;
         let mut out = Vec::new();
-        for ids in ids.chunks(50) {
-            let info = client.app_info(ids).await?;
-            out.extend(
-                installed
-                    .iter()
-                    .filter(|a| {
-                        info.get(&a.app_id)
-                            .and_then(|kv| kv.u64("depots/branches/public/buildid"))
-                            .is_some_and(|build| build != a.build_id)
-                    })
-                    .map(|a| a.app_id),
-            );
+        for part in installed.chunks(50) {
+            let ids: Vec<u32> = part.iter().map(|a| a.app_id).collect();
+            let info = client.app_info(&ids).await?;
+            let apps: Vec<&KeyValues> = info.values().collect();
+            let here = part.iter().flat_map(|a| a.dlc_depots.values());
+            let only = owned.iter().flat_map(|o| o.iter()).chain(here);
+            let only: HashSet<u32> = only.copied().collect();
+            let addons = Self::addon_infos(&client, &apps, Some(&only)).await?;
+            for a in part {
+                let Some(app) = info.get(&a.app_id) else {
+                    continue;
+                };
+                let kept: Kept = read_json(&self.kept_file(a.app_id)).unwrap_or_default();
+                if product::whole_plan(a.app_id, app, &addons)
+                    .is_ok_and(|plan| product::is_behind(a, &plan, &kept, owned.as_deref()))
+                {
+                    out.push(a.app_id);
+                }
+            }
         }
         Ok(out)
     }
 
     /// Installs, updates or repairs the Windows build of a game. Writes the
     /// same records Steam does, so the client in the bottle knows about it.
+    /// Brings the add-ons the account owns, except as `choice` has it.
     pub async fn install(
         &self,
         account: &str,
         bottle: &Bottle,
         app_id: u32,
+        choice: &Choice,
         task: &Task,
     ) -> anyhow::Result<()> {
         task.set_phase("Asking Steam for the build");
         let client = self.client(account).await?;
-        self.install_with(&client, bottle, app_id, task).await
+        let owned = self.owned(&client).await;
+        self.install_with(&client, bottle, app_id, owned.as_deref(), choice, task)
+            .await
     }
 
     async fn install_with(
@@ -296,14 +464,41 @@ impl Steam {
         client: &SteamClient,
         bottle: &Bottle,
         app_id: u32,
+        owned: Option<&HashSet<u32>>,
+        choice: &Choice,
         task: &Task,
     ) -> anyhow::Result<()> {
-        let plan = content::plan_install(client, app_id, TargetOs::Windows, "public").await?;
+        let app = client
+            .app_info(&[app_id])
+            .await?
+            .remove(&app_id)
+            .context("Steam does not know this game")?;
+        let before = installed(bottle).remove(&app_id);
+        let only = owned.map(|o| {
+            let here = before.iter().flat_map(|a| a.dlc_depots.values());
+            o.iter().chain(here).copied().collect()
+        });
+        let addons = Self::addon_infos(client, &[&app], only.as_ref()).await?;
+        let mut plan = product::whole_plan(app_id, &app, &addons)
+            .context("Steam has no Windows build of this")?;
+        let mut kept: Kept = read_json(&self.kept_file(app_id)).unwrap_or_default();
+        let mut disabled = before
+            .as_ref()
+            .map(|a| a.disabled_dlc.clone())
+            .unwrap_or_default();
+        product::choose(choice, &plan, &mut disabled, &mut kept.asked);
+        let (depots, left_out): (Vec<_>, Vec<_>) = plan
+            .depots
+            .drain(..)
+            .partition(|d| product::wanted(d, &disabled, &kept.asked, owned, before.as_ref()));
+        plan.depots = depots;
         ensure!(
             !plan.depots.is_empty(),
             "Steam has no Windows build of this for your account"
         );
-        let before = installed(bottle).remove(&app_id);
+        self.learn_files(client, &plan, left_out, before.as_ref(), &mut kept, task)
+            .await?;
+        write_json(&self.kept_file(app_id), &kept)?;
         let have = before.as_ref().map_or(0, |a| a.size_on_disk);
         let need = plan.total_size().saturating_sub(have);
         let library = before.as_ref().map_or_else(
@@ -334,7 +529,10 @@ impl Steam {
             state_flags: 0,
             last_updated: 0,
             installed_depots: BTreeMap::new(),
+            dlc_depots: BTreeMap::new(),
+            disabled_dlc: BTreeSet::new(),
         });
+        record.disabled_dlc = disabled;
         record.state_flags = state::UPDATE_REQUIRED | state::UPDATE_RUNNING;
         self.write_record(&record)?;
 
@@ -382,13 +580,32 @@ impl Steam {
             .iter()
             .map(|m| (m.depot_id, m.manifest_id))
             .collect();
+        record.dlc_depots = plan
+            .depots
+            .iter()
+            .filter(|d| record.installed_depots.contains_key(&d.depot_id))
+            .filter_map(|d| Some((d.depot_id, d.dlc?)))
+            .collect();
+        let files = product::file_lists(&manifests);
+        let old = std::mem::replace(&mut kept.files, files);
+        kept.refused = plan
+            .depots
+            .iter()
+            .map(|d| d.depot_id)
+            .filter(|id| !record.installed_depots.contains_key(id))
+            .collect();
         record.build_id = plan.build_id;
         record.state_flags = state::FULLY_INSTALLED;
         record.last_updated = system::now();
         record.size_on_disk = {
-            let dest = record.path();
-            tokio::task::spawn_blocking(move || stearmh_library::dir_size(&dest)).await?
+            let (dest, new) = (record.path(), kept.files.clone());
+            tokio::task::spawn_blocking(move || {
+                product::remove_obsolete(&dest, &old, &new);
+                stearmh_library::dir_size(&dest)
+            })
+            .await?
         };
+        write_json(&self.kept_file(app_id), &kept)?;
         self.write_record(&record)?;
         let programs: Vec<String> = plan
             .launch
@@ -397,6 +614,42 @@ impl Steam {
             .map(|l| l.executable.replace('\\', "/"))
             .collect();
         write_json(&self.programs_file(app_id), &programs)
+    }
+
+    /// Finds out which files belong to add-ons that are about to go, when
+    /// Steam's own client put them there and Arak has no list.
+    async fn learn_files(
+        &self,
+        client: &SteamClient,
+        plan: &InstallPlan,
+        left_out: Vec<DepotJob>,
+        before: Option<&InstalledApp>,
+        kept: &mut Kept,
+        task: &Task,
+    ) -> anyhow::Result<()> {
+        let Some(before) = before else {
+            // Left from an install that is gone.
+            kept.files.clear();
+            return Ok(());
+        };
+        let mut going = plan.clone();
+        going.depots = left_out;
+        going.depots.retain_mut(|d| {
+            let Some(have) = before.installed_depots.get(&d.depot_id) else {
+                return false;
+            };
+            d.manifest_id = *have;
+            kept.files.get(&d.depot_id).is_none_or(|(m, _)| m != have)
+        });
+        if going.depots.is_empty() {
+            return Ok(());
+        }
+        match content::list_files(client, &going).await {
+            Ok(found) => kept.files.extend(product::file_lists(&found)),
+            // The game works all the same: its own files replace these.
+            Err(e) => task.log(format!("Some files of the add-on may stay behind: {e}")),
+        }
+        Ok(())
     }
 
     fn programs_file(&self, app_id: u32) -> PathBuf {
@@ -661,12 +914,24 @@ mod tests {
         let games = steam.refresh(&name).await.unwrap();
         assert!(steam.cached() == games, "the library was not kept");
         assert!(games.iter().all(|g| g.app_id > 0 && !g.name.is_empty()));
+        // Public logs must not tell how much the account owns.
+        let complete = steam.products().len() == games.len();
+        assert!(complete, "product info is missing for some games");
         println!("came back without the password and read the library");
+
+        // Add-ons go by the same list of what is owned as games do.
+        let client = steam.client(&name).await.unwrap();
+        let owned = steam.owned(&client).await.expect("no list of licences");
+        let known = games.iter().filter(|g| owned.contains(&g.app_id)).count();
+        assert!(known > 0, "the licences name none of the games");
+        steam.look_up_dlc(&name, 250_900).await.unwrap();
+        assert!(steam.extras(250_900, "", None).dlc.len() >= 4);
+        println!("knows which add-ons it owns");
 
         let b = bottle(dir.path());
         let app_id = 1007;
         steam
-            .install(&name, &b, app_id, &Task::detached())
+            .install(&name, &b, app_id, &Choice::new(), &Task::detached())
             .await
             .unwrap();
         let app = installed(&b).remove(&app_id).unwrap();
@@ -688,6 +953,49 @@ mod tests {
         assert!(auth.challenge_url.unwrap().starts_with("https://s.team/"));
     }
 
+    /// Reads what Steam says about games whose add-ons differ from the game.
+    #[tokio::test]
+    #[ignore = "uses the network"]
+    async fn steam_dlc_live() {
+        let dir = tempfile::tempdir().unwrap();
+        let steam = Steam::new(&Paths::new(dir.path()));
+        let client = SteamClient::connect().await.unwrap();
+        client.logon(&LogonCredentials::Anonymous).await.unwrap();
+        steam
+            .refresh_products(&client, &[250_900, 1_091_500, 620])
+            .await
+            .unwrap();
+        println!("{:?}", steam.products());
+        // Repentance and Repentance+ have no Mac version, though the game does.
+        let owned = HashSet::from([401_920, 1_426_300, 3_353_470]);
+        steam
+            .look_up_dlc_with(&client, 250_900, Some(&owned))
+            .await
+            .unwrap();
+        let isaac = steam.extras(250_900, "The Binding of Isaac: Rebirth", None);
+        println!("{isaac:#?}\n{:?}", isaac.mac_note());
+        assert_eq!(isaac.missing_on_mac(), ["Repentance", "Repentance+"]);
+        assert!(
+            isaac
+                .dlc
+                .iter()
+                .filter(|d| d.owned)
+                .all(|d| d.size > 0 && d.wanted)
+        );
+        // Phantom Liberty's files are listed under its own id only.
+        let owned = HashSet::from([2_138_330]);
+        steam
+            .look_up_dlc_with(&client, 1_091_500, Some(&owned))
+            .await
+            .unwrap();
+        let cyberpunk = steam.extras(1_091_500, "Cyberpunk 2077", None);
+        println!("{cyberpunk:#?}");
+        let liberty = cyberpunk.dlc.iter().find(|d| d.owned).unwrap();
+        assert!(liberty.title == "Phantom Liberty" && liberty.size > 10_000_000_000);
+        let redmod = cyberpunk.dlc.iter().find(|d| d.id == "2060310").unwrap();
+        assert!(!redmod.wanted, "Steam leaves it out until asked");
+    }
+
     /// Downloads a real Windows build that Steam gives to anyone, stops it
     /// half way, resumes, then repairs a damaged file.
     #[tokio::test]
@@ -704,19 +1012,23 @@ mod tests {
         client.logon(&LogonCredentials::Anonymous).await.unwrap();
 
         let task = Task::detached();
-        let (result, ()) = tokio::join!(steam.install_with(&client, &b, app_id, &task), async {
-            while task.progress().0 < 2_000_000 && task.is_running() {
-                tokio::time::sleep(Duration::from_millis(5)).await;
+        let all = Choice::new();
+        let (result, ()) = tokio::join!(
+            steam.install_with(&client, &b, app_id, None, &all, &task),
+            async {
+                while task.progress().0 < 2_000_000 && task.is_running() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                task.cancel();
             }
-            task.cancel();
-        });
+        );
         println!("stopped: {result:?} at {:?}", task.progress());
         assert!(result.is_err());
         assert!(!installed(&b)[&app_id].is_fully_installed());
 
         let started = std::time::Instant::now();
         steam
-            .install_with(&client, &b, app_id, &Task::detached())
+            .install_with(&client, &b, app_id, None, &Choice::new(), &Task::detached())
             .await
             .unwrap();
         let app = installed(&b).remove(&app_id).unwrap();
@@ -750,7 +1062,7 @@ mod tests {
         bad[500] ^= 0xff;
         std::fs::write(program, bad).unwrap();
         steam
-            .install_with(&client, &b, app_id, &Task::detached())
+            .install_with(&client, &b, app_id, None, &Choice::new(), &Task::detached())
             .await
             .unwrap();
         assert_eq!(std::fs::read(program).unwrap(), good);

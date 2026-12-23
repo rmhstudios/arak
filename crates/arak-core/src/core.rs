@@ -2,13 +2,14 @@
 //! anything in it.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::{Context as _, bail, ensure};
 
 use crate::bottle::{Bottle, Env, Program, split_arguments};
-use crate::compat::{self, Database, Report, Verdict};
+use crate::compat::{Database, Report, Run, Verdict};
+use crate::dlc::{self, Choice, Extras, MacBuild};
 use crate::engine::{self, Engine, Manifest};
 use crate::epic::Epic;
 use crate::paths::Paths;
@@ -74,7 +75,7 @@ pub struct Core {
     pub steam: Steam,
     pub epic: Epic,
     settings: Mutex<Settings>,
-    compat: RwLock<Arc<Database>>,
+    compat: Database,
     steam_updates: Mutex<Vec<u32>>,
 }
 
@@ -103,7 +104,7 @@ impl Core {
             steam: Steam::new(&paths),
             epic: Epic::new(&paths)?,
             settings: Mutex::new(Settings::load(&paths)),
-            compat: RwLock::new(Arc::new(Database::load(&paths))),
+            compat: Database::default(),
             steam_updates: Mutex::default(),
             paths,
         })
@@ -120,19 +121,6 @@ impl Core {
         if let Err(e) = settings.save(&self.paths) {
             tracing::warn!("could not save settings: {e:#}");
         }
-    }
-
-    pub fn compat(&self) -> Arc<Database> {
-        self.compat.read().expect("compat lock").clone()
-    }
-
-    /// Weekly refresh of the compatibility data, when allowed.
-    pub async fn refresh_compat(&self) -> anyhow::Result<()> {
-        if self.settings().refresh_compatibility && compat::refresh(&self.paths, &self.http).await?
-        {
-            *self.compat.write().expect("compat lock") = Arc::new(Database::load(&self.paths));
-        }
-        Ok(())
     }
 
     // Engines and bottles
@@ -292,7 +280,7 @@ impl Core {
     /// call it off the interface thread.
     pub fn games(&self) -> Vec<Game> {
         let settings = self.settings();
-        let compat = self.compat();
+        let products = self.steam.products();
         let updates = self.steam_updates.lock().expect("updates lock").clone();
         let bottles = Bottle::list(&self.paths);
         let mut games: Vec<Game> = Vec::new();
@@ -358,11 +346,16 @@ impl Core {
         }
 
         let mut installed = self.epic.installed();
-        for g in self.epic.cached() {
-            let mut game = base(format!("epic:{}", g.app_name), Source::Epic, g.title);
+        let library = self.epic.cached();
+        for g in library.iter().filter(|g| g.dlc_of.is_none()).cloned() {
+            let mut game = base(
+                format!("epic:{}", g.app_name),
+                Source::Epic,
+                g.title.clone(),
+            );
             if let Some(i) = installed.remove(&g.app_name) {
                 game.installed = true;
-                game.update = i.version != g.version;
+                game.update = Epic::is_behind(&i, &g, &library);
                 game.bottle = i.bottle;
                 game.size = i.size;
                 game.dir = Some(i.dir);
@@ -416,14 +409,42 @@ impl Core {
                 game.last_played = game.last_played.max(own.last_played);
                 game.hidden = own.hidden;
             }
-            game.report = compat.look_up(game.steam_id, game.epic_app.as_deref(), &game.title);
-            if game.source == Source::MacSteam {
-                game.report.verdict = Verdict::Verified;
-                game.report.text = "Runs on macOS without any help.".into();
-            }
+            let product = game.steam_id.and_then(|id| products.get(&id));
+            game.report = if game.source == Source::MacSteam {
+                mac_report(game.dir.as_deref())
+            } else {
+                self.compat.look_up(
+                    game.steam_id,
+                    game.epic_app.as_deref(),
+                    &game.title,
+                    product.and_then(|p| p.tested),
+                    own.and_then(|o| o.best_run.as_ref()),
+                )
+            };
         }
         games.sort_by_cached_key(|g| g.title.to_lowercase());
         games
+    }
+
+    /// A game's add-ons and Mac version, as last looked up.
+    pub fn extras(&self, game: &Game) -> Extras {
+        match (game.steam_id, &game.epic_app) {
+            (Some(id), _) => {
+                let bottle = Bottle::load(&self.paths, &game.bottle).ok();
+                self.steam.extras(id, &game.title, bottle.as_ref())
+            }
+            (_, Some(app)) => self.epic.extras(app),
+            _ => Extras::default(),
+        }
+    }
+
+    /// Asks the store about a game's add-ons.
+    pub async fn look_up_dlc(&self, game: &Game) -> anyhow::Result<()> {
+        // Epic's come with the library.
+        if let (Some(id), Some(account)) = (game.steam_id, self.settings().steam_account) {
+            self.steam.look_up_dlc(&account, id).await?;
+        }
+        Ok(())
     }
 
     pub fn game(&self, key: &str) -> anyhow::Result<Game> {
@@ -465,24 +486,36 @@ impl Core {
 
     // Installing
 
-    /// Installs or updates a game; `repair` checks every file.
+    /// Installs or updates a game; `repair` checks every file. `dlc` says
+    /// which add-ons to change.
     pub async fn install(
         &self,
         game: &Game,
         bottle: &str,
         repair: bool,
+        dlc: &Choice,
         task: &Task,
     ) -> anyhow::Result<()> {
         let bottle = if game.installed { &game.bottle } else { bottle };
         let runner = self.ensure_bottle(bottle, task).await?;
+        ensure!(
+            !game
+                .dir
+                .as_ref()
+                .is_some_and(|dir| is_running(&runner.bottle, dir)),
+            "{} is running. Quit it first",
+            game.title
+        );
         match (game.source, game.steam_id, &game.epic_app) {
             (Source::Steam, Some(id), _) => {
                 let account = self
                     .settings()
                     .steam_account
                     .context("sign in to Steam first")?;
+                // An open client would write its old record over the new one.
+                self.quit_idle_steam(&runner, task).await?;
                 self.steam
-                    .install(&account, &runner.bottle, id, task)
+                    .install(&account, &runner.bottle, id, dlc, task)
                     .await?;
                 self.steam_updates
                     .lock()
@@ -498,7 +531,7 @@ impl Core {
                     .find(|g| g.app_name == *app)
                     .context("sign in to Epic first")?;
                 self.epic
-                    .install(&entry, &runner.bottle, repair, task)
+                    .install(&entry, &runner.bottle, repair, dlc, task)
                     .await?;
                 Ok(())
             }
@@ -538,6 +571,7 @@ impl Core {
                     .remove(&id)
                     .context("not installed")?;
                 tokio::task::spawn_blocking(move || stearmh_library::uninstall(&app)).await??;
+                self.steam.forget(id);
                 Ok(())
             }
             Source::Epic => self
@@ -881,6 +915,13 @@ impl Core {
             let g = s.games.entry(game.key.clone()).or_default();
             g.seconds_played += session.seconds;
             g.last_played = system::now();
+            let best = g.best_run.as_ref().map_or(0, |r| r.seconds);
+            if !session.failed && session.seconds > best {
+                g.best_run = Some(Run {
+                    seconds: session.seconds,
+                    renderer,
+                });
+            }
         });
         Ok(session)
     }
@@ -1000,6 +1041,14 @@ impl Core {
         runner.stop().await
     }
 
+    async fn quit_idle_steam(&self, runner: &Runner, task: &Task) -> anyhow::Result<()> {
+        if is_steam_idle(&runner.bottle) {
+            task.set_phase("Closing Steam");
+            self.quit_steam(runner, task).await?;
+        }
+        Ok(())
+    }
+
     /// Steam's window runs without fast sync, which its interface hangs on,
     /// and games it starts inherit that. When nothing else is running, Play
     /// restarts it with the game's settings.
@@ -1009,12 +1058,9 @@ impl Core {
         wanted: &Env,
         task: &Task,
     ) -> anyhow::Result<()> {
-        let processes = Processes::scan(&runner.bottle.prefix());
-        let only_steam = processes
-            .programs()
-            .iter()
-            .all(|p| p.name().starts_with("steam") || p.name().starts_with("gameoverlay"));
-        if processes.has_program("steam.exe") && only_steam && processes.differs_from(wanted) {
+        if is_steam_idle(&runner.bottle)
+            && Processes::scan(&runner.bottle.prefix()).differs_from(wanted)
+        {
             task.log("Restarting Steam with the game's settings");
             self.quit_steam(runner, task).await?;
         }
@@ -1099,6 +1145,31 @@ fn program_path_of(key: &str) -> &str {
 }
 
 /// Whether a program from `dir` is running in the bottle.
+/// Whether Steam's client is open in a bottle with nothing else going on.
+fn is_steam_idle(bottle: &Bottle) -> bool {
+    let processes = Processes::scan(&bottle.prefix());
+    processes.has_program("steam.exe")
+        && processes
+            .programs()
+            .iter()
+            .all(|p| p.name().starts_with("steam") || p.name().starts_with("gameoverlay"))
+}
+
+/// What to expect of a Mac game that is on this disk.
+fn mac_report(dir: Option<&Path>) -> Report {
+    let (verdict, text) = match dir.and_then(dlc::mac_build_on_disk) {
+        Some(MacBuild::Old) => (Verdict::Blocked, "32-bit, which macOS no longer runs."),
+        Some(MacBuild::Intel) => (Verdict::Works, "Made for Intel. Runs through Rosetta."),
+        Some(MacBuild::AppleSilicon) => (Verdict::Works, "Made for Apple silicon."),
+        None => (Verdict::Works, ""),
+    };
+    Report {
+        verdict,
+        text: text.into(),
+        ..Report::default()
+    }
+}
+
 fn is_running(bottle: &Bottle, dir: &Path) -> bool {
     let windows = bottle.windows_path(dir).to_lowercase();
     let mac = dir.to_string_lossy().to_lowercase();

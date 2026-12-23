@@ -41,15 +41,15 @@ pub struct Recipe {
     /// Changes something a player should choose, so never applied unasked.
     #[serde(default)]
     pub opt_in: bool,
+    /// Something the player has to know or do.
+    #[serde(default)]
+    pub tip: String,
     pub steps: Vec<Step>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Step {
-    Note {
-        text: String,
-    },
     Environment {
         name: String,
         value: String,
@@ -121,23 +121,16 @@ pub fn find(id: &str) -> Option<&'static Recipe> {
 }
 
 impl Recipe {
-    pub fn notes(&self) -> impl Iterator<Item = &str> {
-        self.steps.iter().filter_map(|s| match s {
-            Step::Note { text } => Some(text.as_str()),
-            _ => None,
-        })
-    }
-
     /// One line on what a launcher or component is for.
     pub fn summary(&self) -> &'static str {
         match self.id.as_str() {
             "steam" => "Games you own on Steam start through it.",
-            "battle-net" => "For Blizzard's games. Its installer asks where to go.",
+            "battle-net" => "Its installer asks where to go. Keep what it suggests.",
             "ea-app" => {
-                "For EA's games, including those bought on Steam and Epic. The least reliable of these."
+                "Also needed for EA's games from Steam and Epic. The least reliable of these."
             }
-            "rockstar" => "For Grand Theft Auto and Red Dead Redemption. It can stop on its logo.",
-            "ubisoft-connect" => "For Ubisoft's games. Turn its overlay off in its settings.",
+            "rockstar" => "It can stop on its logo. Close it and try again.",
+            "ubisoft-connect" => "Turn its overlay off in its settings.",
             "vcrun2022" => "Fixes “Visual C++ runtime” errors when a game starts.",
             "dotnet48" => "For launchers and tools built on .NET. Takes 20 to 40 minutes.",
             "corefonts" => "Fixes menus that show no text.",
@@ -232,7 +225,7 @@ impl Runner {
         for step in &recipe.steps {
             task.check()?;
             match step {
-                Step::Note { .. } | Step::Renderer { .. } => {}
+                Step::Renderer { .. } => {}
                 Step::Environment { name, value } => {
                     // A game's variable is only the game's.
                     let env = if game {

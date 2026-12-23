@@ -8,8 +8,8 @@ License, version 3 or later. See `LICENSE`.
 | What | From | Licence |
 | --- | --- | --- |
 | Engine manifests (`crates/arak-core/data/engines`) and the approach to running them | [Highball](https://github.com/gauthierpiarrette/highball) | GPL-3.0 |
-| Game reports and recipes (`compat.json.gz`, `recipes.json`), adapted | [highball-db](https://github.com/gauthierpiarrette/highball-db) | CC0-1.0 |
-| Anti-cheat status, in `compat.json.gz` | [AreWeAntiCheatYet](https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet) | MIT, `data/LICENSE-anticheat.txt` |
+| Which renderer and fixes games need (`games.json`, `recipes.json`), adapted and kept here since | [highball-db](https://github.com/gauthierpiarrette/highball-db) | CC0-1.0 |
+| Anti-cheat status (`anticheat.json`) | [AreWeAntiCheatYet](https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet) | MIT, `data/LICENSE-anticheat.txt` |
 | Steam client crates (`vendor/`) | [STEArMh](https://github.com/rmhstudios/steam) | MIT or Apache-2.0 |
 | Epic test files (`crates/arak-core/tests/data`), generated with | [Legendary](https://github.com/derrod/legendary) | GPL-3.0 |
 | Inter, DM Mono | [Inter](https://github.com/rsms/inter), [DM Mono](https://github.com/googlefonts/dm-mono) | OFL-1.1 |

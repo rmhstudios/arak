@@ -4,7 +4,7 @@
 //! (`steamapps/common/<installdir>` plus `steamapps/appmanifest_<appid>.acf`),
 //! so libraries can be shared with an existing Steam installation in both directions.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
@@ -70,6 +70,10 @@ pub struct InstalledApp {
     pub last_updated: u64,
     /// depot id -> manifest id
     pub installed_depots: BTreeMap<u32, u64>,
+    /// depot id -> the DLC it belongs to
+    pub dlc_depots: BTreeMap<u32, u32>,
+    /// DLC the account owns and does not want here.
+    pub disabled_dlc: BTreeSet<u32>,
 }
 
 impl InstalledApp {
@@ -89,6 +93,9 @@ impl InstalledApp {
         for (depot, manifest) in &self.installed_depots {
             let mut d = KeyValues::new();
             d.push("manifest", Value::String(manifest.to_string()));
+            if let Some(dlc) = self.dlc_depots.get(depot) {
+                d.push("dlcappid", Value::String(dlc.to_string()));
+            }
             depots.push(depot.to_string(), Value::Object(d));
         }
         let mut app = KeyValues::new();
@@ -102,6 +109,15 @@ impl InstalledApp {
         app.push("SizeOnDisk", s(&self.size_on_disk));
         app.push("buildid", s(&self.build_id));
         app.push("InstalledDepots", Value::Object(depots));
+        if !self.disabled_dlc.is_empty() {
+            let ids: Vec<String> = self.disabled_dlc.iter().map(u32::to_string).collect();
+            // What is wanted, and what is on disk.
+            for section in ["UserConfig", "MountedConfig"] {
+                let mut config = KeyValues::new();
+                config.push("DisabledDLC", Value::String(ids.join(",")));
+                app.push(section, Value::Object(config));
+            }
+        }
         let mut root = KeyValues::new();
         root.push("AppState", Value::Object(app));
         root.to_text()
@@ -117,6 +133,18 @@ impl InstalledApp {
                     .collect()
             })
             .unwrap_or_default();
+        let dlc_depots = app
+            .obj("InstalledDepots")
+            .into_iter()
+            .flat_map(KeyValues::iter)
+            .filter_map(|(k, v)| Some((k.parse().ok()?, v.as_object()?.u64("dlcappid")? as u32)))
+            .collect();
+        let disabled_dlc = app
+            .str("UserConfig/DisabledDLC")
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|id| id.trim().parse().ok())
+            .collect();
         Some(Self {
             app_id: app.u64("appid")? as u32,
             name: app.str("name").unwrap_or_default().to_owned(),
@@ -127,8 +155,42 @@ impl InstalledApp {
             state_flags: app.u64("StateFlags").unwrap_or_default() as u32,
             last_updated: app.u64("LastUpdated").unwrap_or_default(),
             installed_depots,
+            dlc_depots,
+            disabled_dlc,
         })
     }
+}
+
+/// Puts what Steam keeps in `old` and Arak does not know into `new`, such as
+/// the language chosen in its client.
+fn keep_unknown(new: &KeyValues, old: &KeyValues) -> KeyValues {
+    let mut out = KeyValues::new();
+    for (key, value) in new.iter() {
+        let value = match (value, old.obj(key)) {
+            (Value::Object(new), Some(old)) if key != "InstalledDepots" => {
+                Value::Object(keep_unknown(new, old))
+            }
+            _ => value.clone(),
+        };
+        out.push(key, value);
+    }
+    for (key, value) in old.iter().filter(|(key, _)| new.get(key).is_none()) {
+        // Left out of `new` because nothing is disabled any more.
+        let value = match value {
+            Value::Object(o) if key.ends_with("Config") => {
+                let mut kept = KeyValues::new();
+                for (k, v) in o.iter() {
+                    if !k.eq_ignore_ascii_case("DisabledDLC") {
+                        kept.push(k, v.clone());
+                    }
+                }
+                Value::Object(kept)
+            }
+            _ => value.clone(),
+        };
+        out.push(key, value);
+    }
+    out
 }
 
 /// Per-user directories used by STEArMh.
@@ -260,7 +322,14 @@ pub fn write_manifest(app: &InstalledApp) -> Result<(), Error> {
     std::fs::create_dir_all(&dir)?;
     let path = app.library.manifest_path(app.app_id);
     let tmp = path.with_extension("acf.tmp");
-    std::fs::write(&tmp, app.to_manifest())?;
+    let mut text = app.to_manifest();
+    let old = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|old| stearmh_vdf::parse_text(&old).ok());
+    if let (Ok(new), Some(old)) = (stearmh_vdf::parse_text(&text), old) {
+        text = keep_unknown(&new, &old).to_text();
+    }
+    std::fs::write(&tmp, text)?;
     std::fs::rename(tmp, path)?;
     Ok(())
 }
@@ -533,7 +602,9 @@ mod tests {
             build_id: 42,
             state_flags: state::FULLY_INSTALLED,
             last_updated: 1_700_000_000,
-            installed_depots: [(621, 999)].into_iter().collect(),
+            installed_depots: [(621, 999), (622, 5)].into_iter().collect(),
+            dlc_depots: [(622, 650)].into_iter().collect(),
+            disabled_dlc: [651, 652].into_iter().collect(),
         }
     }
 
@@ -545,6 +616,31 @@ mod tests {
         write_manifest(&app).unwrap();
         let apps = scan(std::slice::from_ref(&lib));
         assert_eq!(apps.get(&620), Some(&app));
+
+        // What Steam's client added stays; a DLC turned on again does not
+        // stay disabled.
+        let file = lib.manifest_path(620);
+        let text = std::fs::read_to_string(&file).unwrap();
+        let text = text
+            .replacen(
+                "\"DisabledDLC\"",
+                "\"language\" \"german\" \"DisabledDLC\"",
+                1,
+            )
+            .replacen("\"appid\"", "\"LastOwner\" \"7\" \"appid\"", 1);
+        std::fs::write(&file, text).unwrap();
+        let mut app = app;
+        app.disabled_dlc.clear();
+        app.installed_depots.remove(&622);
+        app.dlc_depots.clear();
+        write_manifest(&app).unwrap();
+        assert_eq!(scan(std::slice::from_ref(&lib)).get(&620), Some(&app));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("german") && text.contains("LastOwner"),
+            "{text}"
+        );
+        assert!(!text.contains("DisabledDLC"), "{text}");
     }
 
     #[test]

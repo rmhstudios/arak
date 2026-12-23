@@ -5,15 +5,13 @@ use arak_core::system;
 use arak_core::task::{Task, human_bytes};
 use eframe::egui::{self, Rect, Ui, UiBuilder, vec2};
 
-use super::theme::{self, c};
+use super::theme;
 use super::widgets::{self, Look};
 use super::{App, icons, mark};
 
 /// What the setup needs to know about this Mac, read once.
 #[derive(Clone)]
 struct Machine {
-    chip: String,
-    macos: (u32, u32),
     rosetta: bool,
     free: Option<u64>,
     engine: Option<Manifest>,
@@ -26,8 +24,6 @@ fn machine(app: &App, ui: &Ui) -> Machine {
     }
     let macos = system::macos_version();
     let m = Machine {
-        chip: system::chip(),
-        macos,
         rosetta: system::rosetta_ready(),
         free: system::free_space(&app.backend.core.paths.engines()),
         engine: Manifest::catalogue(macos).into_iter().next(),
@@ -39,7 +35,7 @@ fn machine(app: &App, ui: &Ui) -> Machine {
 pub fn show(app: &mut App, ui: &mut Ui) {
     let whole = ui.max_rect();
     let m = machine(app, ui);
-    let inner = Rect::from_center_size(whole.center(), vec2(480.0, 470.0));
+    let inner = Rect::from_center_size(whole.center(), vec2(480.0, 380.0));
     let task = app.backend.task_for("setup");
     let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
     let ui = &mut child;
@@ -48,20 +44,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     mark(ui.painter(), r.center(), 18.0);
     ui.add_space(14.0);
     widgets::display(ui, "Windows games,\non your Mac.", 38.0);
-    ui.add_space(4.0);
-    widgets::muted(
-        ui,
-        "Arak runs Windows games with Wine and turns their Direct3D into Metal. \
-         Sign in to Steam and Epic, install, play.",
-    );
-    ui.add_space(12.0);
+    ui.add_space(16.0);
 
     let download = m.engine.as_ref().map_or(0, Manifest::download_size);
     let facts = [
-        (
-            "This Mac",
-            format!("{}, macOS {}.{}", m.chip, m.macos.0, m.macos.1),
-        ),
         (
             "Rosetta 2",
             if m.rosetta {
@@ -112,15 +98,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     app.backend.set_up();
                 }
             });
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new(
-                    "Installing Rosetta accepts Apple’s licence for it. \
-                     The engine is checked against pinned SHA-256 sums.",
-                )
-                .size(11.5)
-                .color(c().muted),
-            );
+            if !m.rosetta {
+                ui.add_space(4.0);
+                widgets::small(ui, "Installing Rosetta accepts Apple’s licence for it.");
+            }
         }
     }
 }

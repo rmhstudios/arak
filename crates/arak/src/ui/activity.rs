@@ -42,10 +42,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     page(ui, "activity", |ui| {
         title(ui, "Activity", "");
         if tasks.is_empty() {
-            widgets::card(ui, |ui| {
-                widgets::heading(ui, "Nothing yet");
-                widgets::muted(ui, "Downloads, installs and running games show up here.");
-            });
+            widgets::muted(ui, "Nothing yet");
         }
         for task in tasks {
             row(ui, &task);

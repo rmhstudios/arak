@@ -2,11 +2,13 @@
 //!
 //! Views read [`State`] and call methods here; nothing in a view blocks.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use arak_core::bottle::{Bottle, Config};
 use arak_core::core::{Blocker, Core, Game, Source};
+use arak_core::dlc::{Choice, Extras};
 use arak_core::engine::{Engine, Manifest};
 use arak_core::renderer::Renderer;
 use arak_core::steam::{Guard, SignIn};
@@ -47,6 +49,8 @@ pub struct State {
     /// `None` until the first look at the disk is done.
     pub ready: Option<bool>,
     pub games: Arc<Vec<Game>>,
+    /// Add-ons and Mac versions of the games that were looked at.
+    pub extras: HashMap<String, Arc<Extras>>,
     pub bottles: Arc<Vec<Bottle>>,
     pub engines: Arc<Vec<Engine>>,
     /// What keeps each renderer from running with the engine in use.
@@ -90,11 +94,6 @@ impl Backend {
         this.refresh();
         let b = this.clone();
         this.runtime.spawn(async move {
-            if let Err(e) = b.core.refresh_compat().await {
-                tracing::info!("compatibility data not refreshed: {e:#}");
-            } else {
-                b.reload();
-            }
             if b.core.settings().check_updates {
                 b.check_update(false).await;
             }
@@ -140,7 +139,14 @@ impl Backend {
                 .map(|r| (r, engine.as_ref().and_then(|e| r.problem(e, macos))))
                 .to_vec();
             let busy = Arc::new(this.core.busy_bottles());
+            let seen: Vec<String> = this.state().extras.keys().cloned().collect();
+            let extras: Vec<_> = games
+                .iter()
+                .filter(|g| seen.contains(&g.key))
+                .map(|g| (g.key.clone(), Arc::new(this.core.extras(g))))
+                .collect();
             let mut s = this.state();
+            s.extras.extend(extras);
             s.ready = Some(ready);
             s.games = games;
             s.bottles = bottles;
@@ -255,6 +261,24 @@ impl Backend {
         self.state().games.iter().find(|g| g.key == key).cloned()
     }
 
+    /// A game's page was opened: shows what is known of its add-ons, then
+    /// asks the store for more.
+    pub fn look_at(&self, game: &Game) {
+        let (this, game) = (self.clone(), game.clone());
+        let show = move |b: &Self, game: &Game| {
+            let extras = Arc::new(b.core.extras(game));
+            b.state().extras.insert(game.key.clone(), extras);
+            b.ctx.request_repaint();
+        };
+        self.runtime.spawn(async move {
+            show(&this, &game);
+            match this.core.look_up_dlc(&game).await {
+                Ok(()) => show(&this, &game),
+                Err(e) => tracing::info!("add-ons not looked up: {e:#}"),
+            }
+        });
+    }
+
     pub fn play(&self, key: &str) {
         let Some(game) = self.find(key) else { return };
         if game.source == Source::MacSteam {
@@ -279,11 +303,11 @@ impl Backend {
         });
     }
 
-    pub fn install(&self, key: &str, bottle: &str, repair: bool) {
+    pub fn install(&self, key: &str, bottle: &str, repair: bool, dlc: Choice) {
         let Some(game) = self.find(key) else { return };
         let bottle = bottle.to_owned();
         self.run(game.title.clone(), key, move |b, task| async move {
-            b.core.install(&game, &bottle, repair, &task).await?;
+            b.core.install(&game, &bottle, repair, &dlc, &task).await?;
             let done = match (repair, game.installed) {
                 (true, _) => "is repaired",
                 (false, true) => "is up to date",

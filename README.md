@@ -36,11 +36,12 @@ starts.
 | **Epic Games** | Sign in on Epic's own page. Arak downloads, updates, repairs and starts games without the Epic launcher. |
 | **Everything else** | Drop an `.exe` or `.msi` on the window. EA, Ubisoft Connect, Battle.net and Rockstar install with one button. |
 | **Graphics** | DXMT for Direct3D 10 and 11, Apple's D3DMetal for 11 and 12, DXVK for 9 to 11, WineD3D as the fallback. Chosen per game; change it when you know better. |
-| **Compatibility** | Reports on over a thousand games, anti-cheat warnings before you download, and known fixes applied on first launch. |
+| **DLC** | See which DLC you own, choose what to install and add or remove it later. Arak says which of it the Mac version lacks, such as Repentance for The Binding of Isaac, and installs the Windows version that has it. |
+| **Compatibility** | What to expect of each game, from how it ran on your Mac, Steam's own tests under Wine and its anti-cheat. Known fixes are applied on first launch. |
 | **Speed** | Msync, AVX through Rosetta, MetalFX in place of DLSS, a frame rate limit and Metal's performance display, per bottle. |
 | **Looks** | Paper by day and Ember by night, following your Mac, or any of the other sixteen themes of [rmhstudios.com](https://rmhstudios.com). |
 
-![A game's page: how it runs, what others report, its files](docs/images/game.jpg)
+![A game's page: its DLC, what to expect, how it runs](docs/images/game.jpg)
 
 ![Settings, with the six light and twelve dark themes](docs/images/themes.jpg)
 
@@ -103,7 +104,7 @@ are numbered, and how to turn on notarization.
 ## Credits
 
 Arak follows the path of [Highball](https://github.com/gauthierpiarrette/highball)
-and uses its engine builds and game reports. The heavy lifting is done by
+and uses its engine builds. The heavy lifting is done by
 [Wine](https://www.winehq.org), [DXMT](https://github.com/3Shain/dxmt),
 [DXVK](https://github.com/doitsujin/dxvk),
 [MoltenVK](https://github.com/KhronosGroup/MoltenVK) and Apple's Game Porting

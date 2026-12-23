@@ -12,7 +12,7 @@ use bytes::Bytes;
 use prost::Message;
 use stearmh_proto as pb;
 use stearmh_proto::EMsg;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 use tracing::{debug, trace, warn};
 
 use crate::enums::{EChatEntryType, EFriendRelationship, EOSType, EPersonaState, EResult};
@@ -130,6 +130,8 @@ struct Inner {
     next_job: AtomicU64,
     session: RwLock<Session>,
     events: broadcast::Sender<Event>,
+    /// The newest list Steam sent; it comes by itself after logon.
+    licenses: watch::Sender<Option<Vec<License>>>,
     logon_waiter: Mutex<Option<tokio::sync::oneshot::Sender<ProtoPacket>>>,
     connected: AtomicBool,
     endpoint: String,
@@ -196,6 +198,7 @@ impl SteamClient {
             next_job: AtomicU64::new(1),
             session: RwLock::new(Session::default()),
             events,
+            licenses: watch::Sender::new(None),
             logon_waiter: Mutex::new(None),
             connected: AtomicBool::new(true),
             endpoint: endpoint.to_owned(),
@@ -215,6 +218,16 @@ impl SteamClient {
     /// Subscribes to server-pushed events.
     pub fn events(&self) -> broadcast::Receiver<Event> {
         self.inner.events.subscribe()
+    }
+
+    /// The packages the account owns. Waits for Steam to send them after logon.
+    pub async fn licenses(&self) -> Result<Vec<License>, Error> {
+        let mut list = self.inner.licenses.subscribe();
+        let list = tokio::time::timeout(Duration::from_secs(10), list.wait_for(Option::is_some))
+            .await
+            .map_err(|_| Error::Timeout)?
+            .map_err(|_| Error::Disconnected)?;
+        Ok(list.clone().unwrap_or_default())
     }
 
     /// Current session snapshot.
@@ -540,16 +553,17 @@ fn handle_frame(inner: &Arc<Inner>, frame: Bytes, depth: u8) -> Result<(), Error
         }
         Some(EMsg::KEMsgClientLicenseList) => {
             let body: pb::CMsgClientLicenseList = pkt.decode()?;
-            emit(Event::Licenses(
-                body.licenses
-                    .iter()
-                    .map(|l| License {
-                        package_id: l.package_id.unwrap_or_default(),
-                        time_created: l.time_created.unwrap_or_default(),
-                        access_token: l.access_token.unwrap_or_default(),
-                    })
-                    .collect(),
-            ));
+            let licenses: Vec<License> = body
+                .licenses
+                .iter()
+                .map(|l| License {
+                    package_id: l.package_id.unwrap_or_default(),
+                    time_created: l.time_created.unwrap_or_default(),
+                    access_token: l.access_token.unwrap_or_default(),
+                })
+                .collect();
+            inner.licenses.send_replace(Some(licenses.clone()));
+            emit(Event::Licenses(licenses));
         }
         Some(EMsg::KEMsgServiceMethod) => {
             let method = pkt.header.target_job_name.clone().unwrap_or_default();

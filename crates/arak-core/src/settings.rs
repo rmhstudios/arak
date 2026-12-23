@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::compat::Run;
 use crate::paths::{Paths, read_json, write_json};
 use crate::renderer::Renderer;
 
@@ -29,6 +30,8 @@ pub struct GameSettings {
     pub without_steam: bool,
     pub seconds_played: u64,
     pub last_played: u64,
+    /// The longest it ran without ending badly.
+    pub best_run: Option<Run>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -46,7 +49,6 @@ pub struct Settings {
     pub steam_account: Option<String>,
     pub epic_account: Option<String>,
     pub check_updates: bool,
-    pub refresh_compatibility: bool,
     pub list_view: bool,
     pub games: BTreeMap<String, GameSettings>,
 }
@@ -63,7 +65,6 @@ impl Default for Settings {
             steam_account: None,
             epic_account: None,
             check_updates: true,
-            refresh_compatibility: true,
             list_view: false,
             games: BTreeMap::new(),
         }

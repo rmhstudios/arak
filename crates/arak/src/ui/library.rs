@@ -28,8 +28,8 @@ pub struct View {
 
 pub fn verdict_color(v: Verdict) -> Color32 {
     match v {
-        Verdict::Verified | Verdict::Reported => c().success,
-        Verdict::AntiCheat => c().warning,
+        Verdict::Played | Verdict::Works => c().success,
+        Verdict::AntiCheat | Verdict::Doubtful => c().warning,
         Verdict::Blocked => c().danger,
         Verdict::Unknown => c().edge,
     }
@@ -113,7 +113,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         toolbar(app, ui, refreshing, any_hidden);
         ui.add_space(8.0);
         if shown.is_empty() {
-            empty(app, ui, games.is_empty());
+            // The panel above already says what to do about it.
+            if !games.is_empty() {
+                empty(app, ui);
+            }
         } else {
             let view = (app.library.shelf, app.library.show_hidden);
             let id = ui.scope_id().with("shelf");
@@ -173,7 +176,7 @@ fn hero(app: &mut App, ui: &mut Ui, games: &[Game]) {
         ui.add_space(2.0);
         widgets::muted(
             ui,
-            "Sign in to Steam or Epic to see what you own, or drop a Windows program on this window.",
+            "Sign in to Steam or Epic, or drop a Windows program on this window.",
         );
         ui.add_space(12.0);
         if widgets::button_sized(ui, None, "Connect a store", Look::Primary, 40.0).clicked() {
@@ -181,15 +184,6 @@ fn hero(app: &mut App, ui: &mut Ui, games: &[Game]) {
         }
         return;
     };
-    ui.label(
-        egui::RichText::new(if game.last_played > 0 {
-            "Continue"
-        } else {
-            "Ready to play"
-        })
-        .font(theme::strong(13.0))
-        .color(c().accent),
-    );
     widgets::display(ui, &game.title, 30.0);
     ui.add_space(2.0);
     let mut facts = Vec::new();
@@ -254,27 +248,16 @@ fn toolbar(app: &mut App, ui: &mut Ui, refreshing: bool, any_hidden: bool) {
     });
 }
 
-fn empty(app: &mut App, ui: &mut Ui, nothing: bool) {
-    widgets::card(ui, |ui| {
-        widgets::heading(
-            ui,
-            if nothing {
-                "No games yet"
-            } else {
-                "Nothing here"
-            },
-        );
-        widgets::muted(
-            ui,
-            if nothing {
-                "Games you own on Steam and Epic appear here once you sign in."
-            } else if app.library.search.is_empty() {
-                "No game matches this shelf."
-            } else {
-                "No game has that name."
-            },
-        );
-    });
+fn empty(app: &App, ui: &mut Ui) {
+    ui.add_space(16.0);
+    widgets::muted(
+        ui,
+        if app.library.search.is_empty() {
+            "No games here"
+        } else {
+            "No game has that name"
+        },
+    );
 }
 
 const GAP: f32 = 16.0;
@@ -350,7 +333,7 @@ fn tile(app: &mut App, ui: &mut Ui, game: &Game, rect: Rect) {
     let (color, text) = match &task {
         Some(task) => (c().accent, task.phase()),
         None if game.update => (c().accent, "Update available".to_owned()),
-        None if game.source == Source::MacSteam => (c().success, "Native Mac game".to_owned()),
+        None if game.source == Source::MacSteam => (c().success, "Mac version".to_owned()),
         None => (
             verdict_color(game.report.verdict),
             game.report.verdict.label().to_owned(),

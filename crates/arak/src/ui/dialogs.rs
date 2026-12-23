@@ -103,10 +103,7 @@ fn dropped(app: &mut App, ctx: &egui::Context) {
     let mut done = false;
     let closed = modal(ctx, "dropped", 440.0, |ui| {
         widgets::heading(ui, &name);
-        widgets::muted(
-            ui,
-            "Is this an installer, or the game itself? A game stays where it is and joins your library.",
-        );
+        widgets::muted(ui, "Is this an installer, or the game itself?");
         buttons(ui, |ui| {
             let bottle = app.bottles.target().unwrap_or_else(|| app.default_bottle());
             for (installer, label, look) in [
@@ -137,7 +134,7 @@ fn licence(app: &mut App, ctx: &egui::Context) {
         widgets::heading(ui, "Apple’s licence for D3DMetal");
         widgets::muted(
             ui,
-            "D3DMetal runs Direct3D 12 games. It is Apple’s, not Arak’s, and Apple asks you to agree to this first.",
+            "Most DirectX 12 games need D3DMetal. Apple asks you to agree to this first.",
         );
         ui.add_space(6.0);
         egui::Frame::new()
@@ -178,7 +175,7 @@ fn crash(app: &mut App, ctx: &egui::Context) {
         widgets::heading(ui, &format!("{} closed right away", crash.title));
         let text = match crash.suggestion {
             Some(r) => format!(
-                "That often comes down to graphics. {} is worth a try, and Arak will remember it.",
+                "Another graphics layer often helps. {} is worth a try.",
                 r.label()
             ),
             None => "The log may say why.".to_owned(),

@@ -15,6 +15,7 @@ pub mod chunk;
 pub mod crypto;
 pub mod manifest;
 
+use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -71,8 +72,10 @@ pub struct DepotJob {
     pub key_app_id: u32,
     pub manifest_id: u64,
     pub size: u64,
-    /// DLC depots are skipped silently when the account does not own them.
-    pub optional: bool,
+    /// The DLC this belongs to. Skipped when the account does not own it.
+    pub dlc: Option<u32>,
+    /// Steam leaves this DLC out until someone asks for it.
+    pub on_request: bool,
 }
 
 /// What to install for an app.
@@ -160,43 +163,37 @@ pub fn launch_options(app: &KeyValues) -> Vec<LaunchOption> {
         .collect()
 }
 
-/// Builds an install plan for `app_id` from its PICS product info.
-pub fn plan_from_appinfo(
-    app_id: u32,
-    app: &KeyValues,
-    os: TargetOs,
-    branch: &str,
-) -> Result<InstallPlan, Error> {
-    let depots = app
-        .obj("depots")
-        .ok_or_else(|| Error::Content("app has no depots".into()))?;
+/// The depots of `owner` that this OS needs, in the order Steam mounts them.
+fn depot_jobs(owner: u32, depots: &KeyValues, os: TargetOs, branch: &str) -> Vec<DepotJob> {
+    let fits = |depot: &KeyValues| {
+        depot
+            .str("config/oslist")
+            .filter(|s| !s.is_empty())
+            .is_none_or(|list| {
+                list.split(',')
+                    .any(|o| o.trim().eq_ignore_ascii_case(os.steam_name()))
+            })
+    };
+    // Another system's 64-bit build says nothing about this one's.
+    let has_64 = depots
+        .iter()
+        .filter_map(|(_, d)| d.as_object())
+        .any(|d| fits(d) && d.str("config/osarch") == Some("64"));
     let mut jobs = Vec::new();
     for (key, value) in depots.iter() {
         let Ok(depot_id) = key.parse::<u32>() else {
             continue;
         };
-        let Some(depot) = value.as_object() else {
+        let Some(depot) = value.as_object().filter(|d| fits(d)) else {
             continue;
         };
-
-        if let Some(oslist) = depot.str("config/oslist").filter(|s| !s.is_empty())
-            && !oslist
-                .split(',')
-                .any(|o| o.trim().eq_ignore_ascii_case(os.steam_name()))
-        {
-            continue;
-        }
         if depot
             .str("config/language")
             .is_some_and(|l| !l.is_empty() && l != "english")
         {
             continue;
         }
-        if depot.str("config/osarch") == Some("32")
-            && depots
-                .iter()
-                .any(|(_, d)| d.as_object().and_then(|d| d.str("config/osarch")) == Some("64"))
-        {
+        if depot.str("config/osarch") == Some("32") && has_64 {
             continue;
         }
         if depot.u64("sharedinstall") == Some(1) {
@@ -214,18 +211,32 @@ pub fn plan_from_appinfo(
             .u64(&format!("manifests/{branch}/size"))
             .or_else(|| depot.u64("maxsize"))
             .unwrap_or_default();
-        let key_app_id = depot
-            .u64("depotfromapp")
-            .map(|a| a as u32)
-            .unwrap_or(app_id);
+        let key_app_id = depot.u64("depotfromapp").map(|a| a as u32).unwrap_or(owner);
+        let on_request = depot.u64("config/optionaldlc");
+        let dlc = depot.u64("dlcappid").or(on_request).map(|id| id as u32);
         jobs.push(DepotJob {
             depot_id,
             key_app_id,
             manifest_id,
             size,
-            optional: depot.path("dlcappid").is_some(),
+            dlc,
+            on_request: on_request.is_some(),
         });
     }
+    jobs
+}
+
+/// Builds an install plan for `app_id` from its PICS product info.
+pub fn plan_from_appinfo(
+    app_id: u32,
+    app: &KeyValues,
+    os: TargetOs,
+    branch: &str,
+) -> Result<InstallPlan, Error> {
+    let depots = app
+        .obj("depots")
+        .ok_or_else(|| Error::Content("app has no depots".into()))?;
+    let jobs = depot_jobs(app_id, depots, os, branch);
     if jobs.is_empty() {
         return Err(Error::Content(format!(
             "no downloadable depots for {} on branch {branch}",
@@ -251,6 +262,30 @@ pub fn plan_from_appinfo(
         depots: jobs,
         launch: launch_options(app),
     })
+}
+
+impl InstallPlan {
+    /// Adds what only the DLC's own product info lists. Large expansions keep
+    /// their depots there instead of with the game.
+    pub fn add_dlc(&mut self, dlc_id: u32, dlc: &KeyValues, os: TargetOs) {
+        let Some(depots) = dlc.obj("depots") else {
+            return;
+        };
+        for mut job in depot_jobs(dlc_id, depots, os, &self.branch) {
+            if self.depots.iter().all(|d| d.depot_id != job.depot_id) {
+                job.dlc.get_or_insert(dlc_id);
+                self.depots.push(job);
+            }
+        }
+    }
+}
+
+/// The DLC Steam lists for an app.
+pub fn listed_dlc(app: &KeyValues) -> Vec<u32> {
+    let list = app.str("extended/listofdlc").unwrap_or_default();
+    list.split(',')
+        .filter_map(|id| id.trim().parse().ok())
+        .collect()
 }
 
 /// Fetches PICS info and builds an install plan.
@@ -370,34 +405,24 @@ impl Cdn {
     }
 }
 
-/// Downloads `plan` into `dest` (the app's own install folder).
-pub async fn install(
+/// Fetches the manifests of a plan, leaving out DLC the account has no key for.
+async fn manifests(
     client: &SteamClient,
+    cdn: &Cdn,
     plan: &InstallPlan,
-    dest: &Path,
-    progress: watch::Sender<Progress>,
-    cancel: CancelToken,
-) -> Result<Vec<Manifest>, Error> {
-    let cdn = Arc::new(Cdn {
-        servers: client.content_servers().await?,
-        next: AtomicUsize::new(0),
-        http: net::http_client()?,
-    });
-    tokio::fs::create_dir_all(dest).await?;
-
-    // Resolve manifests first so totals are known before downloading.
-    let mut depots = Vec::new();
+) -> Result<Vec<([u8; 32], Manifest)>, Error> {
+    let mut out = Vec::new();
     for job in &plan.depots {
         let key = match client.depot_key(job.key_app_id, job.depot_id).await {
             Ok(k) => k,
-            Err(e) if job.optional => {
-                debug!(depot = job.depot_id, error = %e, "skipping unowned optional depot");
+            Err(e) if job.dlc.is_some() => {
+                debug!(depot = job.depot_id, error = %e, "skipping unowned DLC depot");
                 continue;
             }
             Err(e) => return Err(e),
         };
         let code = client
-            .manifest_request_code(plan.app_id, job.depot_id, job.manifest_id, &plan.branch)
+            .manifest_request_code(job.key_app_id, job.depot_id, job.manifest_id, &plan.branch)
             .await?;
         let path = if code == 0 {
             format!("depot/{}/manifest/{}/5", job.depot_id, job.manifest_id)
@@ -407,32 +432,78 @@ pub async fn install(
                 job.depot_id, job.manifest_id
             )
         };
-        let manifest = Manifest::from_cdn(&cdn.get(&path).await?, Some(&key))?;
-        depots.push((job.depot_id, key, manifest));
+        let mut manifest = Manifest::from_cdn(&cdn.get(&path).await?, Some(&key))?;
+        manifest.depot_id = job.depot_id;
+        manifest.manifest_id = job.manifest_id;
+        out.push((key, manifest));
     }
+    Ok(out)
+}
+
+async fn cdn(client: &SteamClient) -> Result<Arc<Cdn>, Error> {
+    Ok(Arc::new(Cdn {
+        servers: client.content_servers().await?,
+        next: AtomicUsize::new(0),
+        http: net::http_client()?,
+    }))
+}
+
+/// The files of a plan's depots, without downloading them.
+pub async fn list_files(client: &SteamClient, plan: &InstallPlan) -> Result<Vec<Manifest>, Error> {
+    let found = manifests(client, &*cdn(client).await?, plan).await?;
+    Ok(found.into_iter().map(|(_, m)| m).collect())
+}
+
+/// Leaves each file with the last depot that has it. DLC replaces the game's
+/// own files this way. Windows does not tell `A` from `a`, so neither does this.
+fn layer<'a>(manifests: impl DoubleEndedIterator<Item = &'a mut Manifest>) {
+    let mut taken = HashSet::new();
+    for manifest in manifests.rev() {
+        manifest
+            .files
+            .retain(|f| f.is_dir() || taken.insert(f.path.to_string_lossy().to_lowercase()));
+    }
+}
+
+/// Downloads `plan` into `dest` (the app's own install folder). Returns what
+/// each depot put there.
+pub async fn install(
+    client: &SteamClient,
+    plan: &InstallPlan,
+    dest: &Path,
+    progress: watch::Sender<Progress>,
+    cancel: CancelToken,
+) -> Result<Vec<Manifest>, Error> {
+    let cdn = cdn(client).await?;
+    tokio::fs::create_dir_all(dest).await?;
+
+    // Resolve manifests first so totals are known before downloading.
+    let mut depots = manifests(client, &cdn, plan).await?;
+    layer(depots.iter_mut().map(|(_, m)| m));
 
     let total_bytes: u64 = depots
         .iter()
-        .flat_map(|(_, _, m)| &m.files)
+        .flat_map(|(_, m)| &m.files)
         .map(|f| f.size)
         .sum();
-    let total_files: usize = depots.iter().map(|(_, _, m)| m.files.len()).sum();
+    let total_files: usize = depots.iter().map(|(_, m)| m.files.len()).sum();
     progress.send_modify(|p| {
         p.phase = Phase::Verifying;
         p.total_bytes = total_bytes;
         p.total_files = total_files;
     });
 
-    for (depot_id, key, manifest) in &depots {
-        progress.send_modify(|p| p.current_depot = *depot_id);
-        install_depot(*depot_id, key, manifest, dest, &cdn, &progress, &cancel).await?;
+    for (key, manifest) in &depots {
+        let depot_id = manifest.depot_id;
+        progress.send_modify(|p| p.current_depot = depot_id);
+        install_depot(depot_id, key, manifest, dest, &cdn, &progress, &cancel).await?;
     }
     progress.send_modify(|p| {
         p.phase = Phase::Finished;
         p.done_bytes = p.total_bytes;
         p.done_files = p.total_files;
     });
-    Ok(depots.into_iter().map(|(_, _, m)| m).collect())
+    Ok(depots.into_iter().map(|(_, m)| m).collect())
 }
 
 /// Checks whether a file on disk already matches the manifest entry.
@@ -670,6 +741,77 @@ mod tests {
             win.depots.iter().map(|d| d.depot_id).collect::<Vec<_>>(),
             vec![101, 103]
         );
+    }
+
+    #[test]
+    fn plans_dlc() {
+        let game = stearmh_vdf::parse_text(
+            r#"
+"extended" { "listofdlc" "10, 20,30" }
+"depots"
+{
+    "1" { "config" { "oslist" "windows" "osarch" "32" } "manifests" { "public" { "gid" "1" } } }
+    "2" { "config" { "oslist" "macos" "osarch" "64" } "manifests" { "public" { "gid" "2" } } }
+    "3" { "dlcappid" "10" "manifests" { "public" { "gid" "3" } } }
+    "4" { "dlcappid" "20" }
+    "5" { "config" { "optionaldlc" "30" } "manifests" { "public" { "gid" "5" } } }
+}
+"#,
+        )
+        .unwrap();
+        let expansion = stearmh_vdf::parse_text(
+            r#"
+"depots"
+{
+    "3" { "manifests" { "public" { "gid" "9" } } }
+    "4" { "config" { "oslist" "windows" } "manifests" { "public" { "gid" "4" "size" "7" } } }
+}
+"#,
+        )
+        .unwrap();
+        assert_eq!(listed_dlc(&game), [10, 20, 30]);
+        let mut plan = plan_from_appinfo(5, &game, TargetOs::Windows, "public").unwrap();
+        plan.add_dlc(20, &expansion, TargetOs::Windows);
+        let jobs: Vec<_> = plan
+            .depots
+            .iter()
+            .map(|d| (d.depot_id, d.key_app_id, d.manifest_id, d.dlc, d.on_request))
+            .collect();
+        assert_eq!(
+            jobs,
+            [
+                (1, 5, 1, None, false),
+                (3, 5, 3, Some(10), false),
+                (5, 5, 5, Some(30), true),
+                (4, 20, 4, Some(20), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn dlc_replaces_files() {
+        let depot = |id, files: &[&str]| Manifest {
+            depot_id: id,
+            files: files
+                .iter()
+                .map(|f| ManifestFile {
+                    path: f.into(),
+                    ..ManifestFile::default()
+                })
+                .collect(),
+            ..Manifest::default()
+        };
+        let mut all = [
+            depot(1, &["Game.exe", "data/a"]),
+            depot(2, &["game.exe", "data/b"]),
+            depot(3, &["DATA/B"]),
+        ];
+        layer(all.iter_mut());
+        let left: Vec<Vec<_>> = all
+            .iter()
+            .map(|m| m.files.iter().map(|f| f.path.to_str().unwrap()).collect())
+            .collect();
+        assert_eq!(left, [vec!["data/a"], vec!["game.exe"], vec!["DATA/B"]]);
     }
 
     #[test]

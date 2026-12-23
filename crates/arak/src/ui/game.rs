@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use arak_core::compat::Verdict;
 use arak_core::core::{Game, Source};
+use arak_core::dlc::{Choice, Dlc, Extras};
 use arak_core::recipe;
 use arak_core::renderer::Renderer;
 use arak_core::settings::GameSettings;
@@ -22,6 +22,19 @@ pub struct View {
     environment: String,
     /// Where to install it.
     bottle: String,
+    /// Add-ons switched on or off and not yet installed or removed.
+    dlc: Choice,
+}
+
+impl View {
+    /// The changes to make along with an install of this game.
+    fn take_dlc(&mut self, key: &str) -> Choice {
+        if self.key == key {
+            std::mem::take(&mut self.dlc)
+        } else {
+            Choice::new()
+        }
+    }
 }
 
 /// The button for whatever comes next: Play, Install, Update or Stop.
@@ -46,7 +59,8 @@ pub fn main_action(app: &mut App, ui: &mut Ui, game: &Game, height: f32) {
             && widgets::button_sized(ui, Some(icons::DOWNLOAD), "Update", Look::Outline, height)
                 .clicked()
         {
-            app.backend.install(&game.key, &game.bottle, false);
+            let dlc = app.game.take_dlc(&game.key);
+            app.backend.install(&game.key, &game.bottle, false, dlc);
         }
         return;
     }
@@ -64,7 +78,8 @@ pub fn main_action(app: &mut App, ui: &mut Ui, game: &Game, height: f32) {
         } else {
             app.default_bottle()
         };
-        app.backend.install(&game.key, &bottle, false);
+        let dlc = app.game.take_dlc(&game.key);
+        app.backend.install(&game.key, &bottle, false, dlc);
     }
 }
 
@@ -80,7 +95,9 @@ pub fn show(app: &mut App, ui: &mut Ui, key: &str) {
             environment: lines(&settings.environment),
             settings,
             bottle: app.default_bottle(),
+            dlc: Choice::new(),
         };
+        app.backend.look_at(&game);
     }
     super::page(ui, ("game", key), |ui| {
         header(app, ui, &game);
@@ -95,6 +112,8 @@ pub fn show(app: &mut App, ui: &mut Ui, key: &str) {
             });
             ui.add_space(8.0);
         }
+        let extras = app.backend.state().extras.get(key).cloned();
+        let extras = extras.unwrap_or_default();
         let wide = ui.available_width() > 760.0;
         if wide {
             let width = ui.available_width();
@@ -102,19 +121,19 @@ pub fn show(app: &mut App, ui: &mut Ui, key: &str) {
                 ui.spacing_mut().item_spacing.x = 16.0;
                 ui.vertical(|ui| {
                     ui.set_width(width * 0.6 - 8.0);
-                    options(app, ui, &game);
+                    options(app, ui, &game, &extras);
                 });
                 ui.vertical(|ui| {
                     ui.set_width(width * 0.4 - 8.0);
-                    expectations(ui, &game);
+                    expectations(app, ui, &game, &extras);
                     ui.add_space(8.0);
                     files(app, ui, &game);
                 });
             });
         } else {
-            expectations(ui, &game);
+            expectations(app, ui, &game, &extras);
             ui.add_space(8.0);
-            options(app, ui, &game);
+            options(app, ui, &game, &extras);
             ui.add_space(8.0);
             files(app, ui, &game);
         }
@@ -153,14 +172,9 @@ fn header(app: &mut App, ui: &mut Ui, game: &Game) {
     );
     let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
     let ui = &mut child;
-    ui.label(
-        egui::RichText::new(game.source.label())
-            .font(theme::strong(13.0))
-            .color(c().accent),
-    );
     widgets::display(ui, &game.title, 32.0);
-    let mut facts = Vec::new();
-    if game.installed || game.minutes_played > 0 {
+    let mut facts = vec![game.source.label().to_owned()];
+    if game.minutes_played > 0 {
         facts.push(widgets::duration(game.minutes_played));
     }
     if game.last_played > 0 {
@@ -169,9 +183,7 @@ fn header(app: &mut App, ui: &mut Ui, game: &Game) {
     if game.size > 0 {
         facts.push(human_bytes(game.size));
     }
-    if !facts.is_empty() {
-        widgets::data(ui, facts.join("  ·  "));
-    }
+    widgets::data(ui, facts.join("  ·  "));
     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
         ui.horizontal(|ui| {
             main_action(app, ui, game, 40.0);
@@ -191,49 +203,114 @@ fn header(app: &mut App, ui: &mut Ui, game: &Game) {
     });
 }
 
-fn expectations(ui: &mut Ui, game: &Game) {
+/// What to expect: the verdict, why, and how the Mac version differs.
+fn expectations(app: &mut App, ui: &mut Ui, game: &Game, extras: &Extras) {
+    let report = &game.report;
+    let missing = extras.missing_on_mac();
     widgets::card(ui, |ui| {
-        widgets::heading(ui, "On this Mac");
-        let report = &game.report;
-        if game.source == Source::MacSteam {
-            widgets::chip(ui, "Native", c().success);
-            widgets::muted(ui, "A Mac game. Steam for Mac runs it without Arak’s help.");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let (dot, _) = ui.allocate_exact_size(vec2(8.0, 22.0), Sense::hover());
+            let color = library::verdict_color(report.verdict);
+            ui.painter().circle_filled(dot.center(), 4.0, color);
+            widgets::heading(ui, report.verdict.label());
+        });
+        if !report.text.is_empty() {
+            widgets::muted(ui, &report.text);
+        }
+        if let Some(recipe) = recipe::find(&report.id).filter(|r| !r.tip.is_empty()) {
+            widgets::muted(ui, &recipe.tip);
+        }
+        if game.source != Source::MacSteam {
+            if let Some(note) = extras.mac_note() {
+                widgets::muted(ui, note);
+            }
             return;
         }
-        widgets::chip(
-            ui,
-            report.verdict.label(),
-            library::verdict_color(report.verdict),
-        );
-        let text = if report.text.is_empty() {
-            match report.verdict {
-                Verdict::Unknown => "Nobody has reported on this game yet. It may well work.",
-                Verdict::Blocked => "Its anti-cheat refuses to run outside Windows.",
-                _ => "",
-            }
-        } else {
-            &report.text
-        };
-        if !text.is_empty() {
-            widgets::muted(ui, text);
-        }
-        if report.native_mac {
-            widgets::muted(ui, "There is also a Mac version of this game.");
-        }
-        if let Some(recipe) = recipe::find(&report.id) {
+        // The Windows version has what this one lacks.
+        let windows = format!("steam:{}", game.steam_id.unwrap_or_default());
+        if !missing.is_empty() && app.backend.find(&windows).is_some() {
+            widgets::muted(ui, format!("Lacks {}.", missing.join(", ")));
             ui.add_space(4.0);
-            egui::CollapsingHeader::new("Fixes Arak applies")
-                .id_salt("fixes")
-                .show(ui, |ui| {
-                    for note in recipe.notes() {
-                        widgets::small(ui, note);
-                    }
-                });
+            if widgets::button(ui, None, "Use the Windows version", Look::Outline).clicked() {
+                app.go(Page::Game(windows));
+            }
         }
     });
 }
 
-fn options(app: &mut App, ui: &mut Ui, game: &Game) {
+/// The game's add-ons: those the account owns with a switch, the rest with a
+/// way to the store.
+fn dlc(app: &mut App, ui: &mut Ui, game: &Game, extras: &Extras) {
+    if extras.dlc.is_empty() || game.source == Source::MacSteam {
+        return;
+    }
+    let busy = app.backend.task_for(&game.key).is_some();
+    let (owned, others): (Vec<&Dlc>, Vec<&Dlc>) = extras.dlc.iter().partition(|d| d.owned);
+    widgets::card(ui, |ui| {
+        widgets::heading(ui, "DLC");
+        ui.add_space(2.0);
+        for (i, d) in owned.iter().enumerate() {
+            if i > 0 {
+                widgets::rule(ui);
+            }
+            let mut on = app.game.dlc.get(&d.id).copied().unwrap_or(d.wanted);
+            widgets::setting(ui, &d.title, &about_dlc(d), |ui| {
+                ui.add_enabled_ui(!busy, |ui| {
+                    if widgets::toggle(ui, &mut on, &d.title).changed() {
+                        if on == d.wanted {
+                            app.game.dlc.remove(&d.id);
+                        } else {
+                            app.game.dlc.insert(d.id.clone(), on);
+                        }
+                    }
+                });
+            });
+        }
+        if game.installed && !busy && !app.game.dlc.is_empty() {
+            ui.add_space(6.0);
+            if widgets::button(ui, None, "Apply", Look::Primary).clicked() {
+                let dlc = app.game.take_dlc(&game.key);
+                app.backend.install(&game.key, &game.bottle, false, dlc);
+            }
+        }
+        if others.is_empty() {
+            return;
+        }
+        if !owned.is_empty() {
+            widgets::rule(ui);
+        }
+        egui::CollapsingHeader::new(format!("Not owned ({})", others.len()))
+            .id_salt("not-owned")
+            .show(ui, |ui| {
+                for d in others {
+                    widgets::setting(ui, &d.title, &about_dlc(d), |ui| {
+                        if let Some(page) = &d.store_page
+                            && widgets::icon_button(ui, icons::EXTERNAL_LINK, "Open in the store")
+                                .clicked()
+                        {
+                            let _ = system::open(page);
+                        }
+                    });
+                }
+            });
+    });
+    ui.add_space(8.0);
+}
+
+/// `618 MB · Windows only`
+fn about_dlc(d: &Dlc) -> String {
+    let mut parts = Vec::new();
+    if d.size > 0 {
+        parts.push(human_bytes(d.size));
+    }
+    if d.windows_only {
+        parts.push("Windows only".to_owned());
+    }
+    parts.join("  ·  ")
+}
+
+fn options(app: &mut App, ui: &mut Ui, game: &Game, extras: &Extras) {
     if game.source == Source::MacSteam {
         if !game.description.is_empty() {
             widgets::card(ui, |ui| widgets::muted(ui, &game.description));
@@ -241,12 +318,10 @@ fn options(app: &mut App, ui: &mut Ui, game: &Game) {
         return;
     }
     if !game.description.is_empty() {
-        widgets::card(ui, |ui| {
-            widgets::heading(ui, "About");
-            widgets::muted(ui, &game.description);
-        });
+        widgets::card(ui, |ui| widgets::muted(ui, &game.description));
         ui.add_space(8.0);
     }
+    dlc(app, ui, game, extras);
     let before = app.game.settings.clone();
     let mut change_licence = false;
     widgets::card(ui, |ui| {
@@ -262,10 +337,8 @@ fn options(app: &mut App, ui: &mut Ui, game: &Game) {
             };
             (Some(*r), label)
         }));
-        let about = app.game.settings.renderer.map_or(
-            "Picked from what the game uses and what others report.",
-            |r| r.description(),
-        );
+        let chosen = app.game.settings.renderer;
+        let about = chosen.map_or("", Renderer::description);
         let settings = &mut app.game.settings;
         widgets::setting(ui, "Graphics", about, |ui| {
             widgets::dropdown(ui, "renderer", &mut settings.renderer, &choices, 210.0);
@@ -282,14 +355,9 @@ fn options(app: &mut App, ui: &mut Ui, game: &Game) {
             });
         }
         widgets::rule(ui);
-        widgets::setting(
-            ui,
-            "Launch options",
-            "Added to the game’s command line.",
-            |ui| {
-                widgets::field(ui, &mut settings.arguments, "-windowed", 210.0, false);
-            },
-        );
+        widgets::setting(ui, "Launch options", "", |ui| {
+            widgets::field(ui, &mut settings.arguments, "-windowed", 210.0, false);
+        });
         if game.source == Source::Steam {
             widgets::rule(ui);
             let mut through = !settings.without_steam;
@@ -334,6 +402,7 @@ fn options(app: &mut App, ui: &mut Ui, game: &Game) {
             // Time played may have moved on since this page opened.
             *entry = GameSettings {
                 seconds_played: entry.seconds_played,
+                best_run: entry.best_run.take(),
                 last_played: entry.last_played,
                 ..new
             };
@@ -349,7 +418,7 @@ fn files(app: &mut App, ui: &mut Ui, game: &Game) {
     let busy = app.backend.task_for(&game.key).is_some();
     widgets::card(ui, |ui| {
         widgets::heading(ui, "Files");
-        if !game.bottle.is_empty() {
+        if app.backend.state().bottles.len() > 1 {
             widgets::small(ui, format!("In the bottle {}", game.bottle));
         }
         ui.add_space(2.0);
@@ -366,7 +435,8 @@ fn files(app: &mut App, ui: &mut Ui, game: &Game) {
                         .on_hover_text("Checks every file and downloads what is damaged")
                         .clicked()
                 {
-                    app.backend.install(&game.key, &game.bottle, true);
+                    app.backend
+                        .install(&game.key, &game.bottle, true, Choice::new());
                 }
                 let label = if game.source == Source::Program {
                     "Remove from library"

@@ -6,6 +6,7 @@
 pub mod bottle;
 pub mod compat;
 pub mod core;
+pub mod dlc;
 pub mod download;
 pub mod engine;
 pub mod epic;
