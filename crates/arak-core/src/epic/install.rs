@@ -328,7 +328,17 @@ fn finish(job: &Job, dest: &Path, moves: Moves) -> anyhow::Result<()> {
     });
     debug_assert!(job.waiting.iter().all(|w| w.load(Ordering::Acquire) == 0));
     results.into_iter().collect::<anyhow::Result<()>>()?;
-    for path in moves.obsolete {
+    remove_paths(dest, moves.obsolete);
+    Ok(())
+}
+
+/// Deletes files of a build by the names its manifest gives them.
+pub fn remove_files<'a>(dest: &Path, names: impl Iterator<Item = &'a str>) {
+    remove_paths(dest, names.filter_map(|name| join_windows(dest, name).ok()));
+}
+
+fn remove_paths(dest: &Path, paths: impl IntoIterator<Item = PathBuf>) {
+    for path in paths {
         let _ = std::fs::remove_file(&path);
         // Take folders it leaves empty along, up to the game's own.
         let mut parent = path.parent();
@@ -339,7 +349,6 @@ fn finish(job: &Job, dest: &Path, moves: Moves) -> anyhow::Result<()> {
             parent = dir.parent();
         }
     }
-    Ok(())
 }
 
 async fn fetch_chunk(
@@ -534,6 +543,8 @@ mod tests {
             std::fs::read(dest.join("Game.exe")).unwrap()[..5000],
             chunks[0]
         );
+        remove_files(&dest, ["data\\NEW.pak", "Data/empty"].into_iter());
+        assert!(!dest.join("Data").exists() && dest.join("Game.exe").exists());
         let left: Vec<_> = std::fs::read_dir(&dest)
             .unwrap()
             .flatten()

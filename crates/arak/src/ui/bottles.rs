@@ -40,7 +40,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         title(
             ui,
             "Bottles",
-            "Each one is its own small Windows. One is enough for most people.",
+            "Each is a separate Windows. One is enough for most people.",
         );
         for bottle in bottles.iter() {
             card(app, ui, bottle, busy.contains(&bottle.name));
@@ -72,7 +72,7 @@ fn card(app: &mut App, ui: &mut Ui, bottle: &Bottle, busy: bool) {
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width() - 260.0);
                 widgets::heading(ui, name);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if busy {
                         widgets::chip(ui, "Running", c().success);
                     }
@@ -143,7 +143,7 @@ fn settings(app: &mut App, ui: &mut Ui, bottle: &Bottle, busy: bool) {
         if busy {
             "Stop what is running to change it."
         } else {
-            "The Wine build this bottle runs on. More are under Settings."
+            "The Wine build it runs on. More are in Settings."
         },
         |ui| {
             ui.add_enabled_ui(!busy, |ui| {
@@ -159,7 +159,7 @@ fn settings(app: &mut App, ui: &mut Ui, bottle: &Bottle, busy: bool) {
     widgets::setting(
         ui,
         "Graphics",
-        "For every game here that has no choice of its own.",
+        "For games that have no choice of their own.",
         |ui| {
             widgets::dropdown(
                 ui,
@@ -174,7 +174,7 @@ fn settings(app: &mut App, ui: &mut Ui, bottle: &Bottle, busy: bool) {
     widgets::setting(
         ui,
         "Thread sync",
-        "Msync is fastest. Try the others when a game freezes.",
+        "Msync is fastest. Try another when a game freezes.",
         |ui| {
             widgets::segmented(
                 ui,
@@ -188,60 +188,51 @@ fn settings(app: &mut App, ui: &mut Ui, bottle: &Bottle, busy: bool) {
         },
     );
     widgets::rule(ui);
-    widgets::setting(
-        ui,
-        "Frame rate limit",
-        "A steady rate keeps a laptop cool.",
-        |ui| {
-            let options = [0, 30, 40, 60, 90, 120].map(|n| {
-                (
-                    n,
-                    if n == 0 {
-                        "No limit".to_owned()
-                    } else {
-                        format!("{n} fps")
-                    },
-                )
-            });
-            widgets::dropdown(
-                ui,
-                &format!("fps-{name}"),
-                &mut config.fps_cap,
-                &options,
-                140.0,
-            );
-        },
-    );
+    widgets::setting(ui, "Frame rate limit", "", |ui| {
+        let options = [0, 30, 40, 60, 90, 120].map(|n| {
+            (
+                n,
+                if n == 0 {
+                    "No limit".to_owned()
+                } else {
+                    format!("{n} fps")
+                },
+            )
+        });
+        widgets::dropdown(
+            ui,
+            &format!("fps-{name}"),
+            &mut config.fps_cap,
+            &options,
+            140.0,
+        );
+    });
     for (value, label, about) in [
-        (
-            &mut config.hud,
-            "Performance display",
-            "Metal’s frame rate and GPU readout over the game.",
-        ),
+        (&mut config.hud, "Performance display", ""),
         (
             &mut config.metalfx,
             "MetalFX upscaling",
-            "Games that offer DLSS get Apple’s upscaler in its place.",
+            "Takes the place of DLSS in games that offer it.",
         ),
         (
             &mut config.steam_overlay,
             "Steam overlay",
-            "Shift+Tab in games. It leaves some of them black.",
+            "Some games stay black with it.",
         ),
         (
             &mut config.avx,
             "AVX instructions",
-            "Newer games need them. Needs macOS 15.",
+            "Some newer games need them. Needs macOS 15.",
         ),
         (
             &mut config.retina,
             "Full Retina resolution",
-            "Sharper, and four times the pixels to draw.",
+            "Sharper, but a lot slower.",
         ),
         (
             &mut config.command_is_control,
             "Command acts as Control",
-            "Mac shortcuts work in Windows programs.",
+            "",
         ),
     ] {
         widgets::rule(ui);

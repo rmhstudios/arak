@@ -10,4 +10,8 @@ object IDs, which Cargo's git dependencies cannot fetch yet. Once Cargo can,
 replace these folders with a git dependency.
 
 Changes from upstream: the device name shown in Steam's "authorised devices"
-list and to its servers says Arak, and `Cargo.toml` metadata is spelled out instead of inherited.
+list and to its servers says Arak, and `Cargo.toml` metadata is spelled out
+instead of inherited. For DLC: the licence list and the apps in it can be read,
+an install plan knows which DLC each depot belongs to and takes in depots listed
+under the DLC itself, files that a later depot replaces are downloaded once, and
+app manifests keep disabled DLC and what Steam's client added.

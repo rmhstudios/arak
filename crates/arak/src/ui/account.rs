@@ -28,14 +28,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         (count(Source::Steam), count(Source::Epic))
     };
     page(ui, "accounts", |ui| {
-        title(
-            ui,
-            "Stores",
-            "Sign in once. Arak talks to each store directly and keeps the sign-in in your keychain.",
-        );
+        title(ui, "Stores", "");
         widgets::card(ui, |ui| match &settings.steam_account {
             Some(name) => {
-                let about = format!("Signed in as {name}. {}", owned(steam_games));
+                let about = signed_in_as(name, steam_games);
                 if signed_in(ui, "Steam", &about) {
                     app.backend.steam_sign_out();
                 }
@@ -45,7 +41,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 widgets::setting(
                     ui,
                     "Steam for Windows",
-                    "Games start through it, for online play and achievements. It keeps a sign-in of its own, which you do once.",
+                    "Your games start through it. It asks you to sign in once more.",
                     |ui| {
                         if widgets::button(ui, None, "Open Steam", Look::Outline).clicked() {
                             app.backend.open_steam(&bottle);
@@ -58,7 +54,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ui.add_space(10.0);
         widgets::card(ui, |ui| match &settings.epic_account {
             Some(name) => {
-                let about = format!("Signed in as {name}. {}", owned(epic_games));
+                let about = signed_in_as(name, epic_games);
                 if signed_in(ui, "Epic Games", &about) {
                     app.backend.epic_sign_out();
                 }
@@ -70,11 +66,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     });
 }
 
-fn owned(count: usize) -> String {
-    match count {
-        0 => "No games found yet.".into(),
-        1 => "1 game in your library.".into(),
-        n => format!("{n} games in your library."),
+fn signed_in_as(name: &str, games: usize) -> String {
+    match games {
+        1 => format!("{name}  ·  1 game"),
+        n => format!("{name}  ·  {n} games"),
     }
 }
 
@@ -124,7 +119,7 @@ fn password(app: &mut App, ui: &mut Ui, login: &SteamLogin) {
     let busy = !matches!(login, SteamLogin::Idle | SteamLogin::Qr(_));
     widgets::muted(
         ui,
-        "Scan the code with the Steam app on your phone, or use your account name and password.",
+        "Scan the code with the Steam app on your phone, or use your password.",
     );
     ui.add_space(6.0);
     ui.add_enabled_ui(!busy, |ui| {
@@ -229,10 +224,6 @@ fn qr_panel(app: &App, ui: &Ui, rect: Rect, response: &egui::Response, login: &S
 fn epic(app: &mut App, ui: &mut Ui) {
     let busy = app.backend.state().epic_busy;
     widgets::heading(ui, "Epic Games");
-    widgets::muted(
-        ui,
-        "Epic signs you in on its own page, with every method it offers.",
-    );
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         if cfg!(target_os = "macos") {
@@ -291,10 +282,6 @@ fn launchers(app: &mut App, ui: &mut Ui) {
         .unwrap_or_default();
     widgets::card(ui, |ui| {
         widgets::heading(ui, "Other launchers");
-        widgets::muted(
-            ui,
-            "Their own Windows apps, installed in your bottle and started from the library.",
-        );
         ui.add_space(4.0);
         for recipe in recipe::launchers().filter(|r| r.id != "steam") {
             let running = app

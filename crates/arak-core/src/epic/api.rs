@@ -95,6 +95,18 @@ pub struct Game {
     pub extra_arguments: String,
     /// Another launcher that installs and runs it, such as the EA app.
     pub managed_by: Option<String>,
+    /// Set on an add-on: the catalogue id of the game it is for.
+    #[serde(default)]
+    pub dlc_of: Option<String>,
+}
+
+impl Game {
+    /// Whether this is an add-on for `game` that Arak can download.
+    pub fn is_dlc_of(&self, game: &Game) -> bool {
+        self.managed_by.is_none()
+            && self.namespace == game.namespace
+            && self.dlc_of.as_ref() == Some(&game.catalog_id)
+    }
 }
 
 /// Where a build's manifest and chunks are.
@@ -221,7 +233,7 @@ impl Api {
     }
 
     /// Title, pictures and traits of an asset; `None` for anything that is
-    /// not a game of its own, such as add-ons.
+    /// neither a game nor an add-on.
     pub async fn game(&self, token: &str, asset: &Asset) -> anyhow::Result<Option<Game>> {
         let url = format!("{CATALOG}/shared/namespace/{}/bulk/items", asset.namespace);
         let v = self
@@ -326,9 +338,6 @@ fn source_from(v: &Value) -> anyhow::Result<ManifestSource> {
 
 fn game_from_catalog(asset: &Asset, item: &Value) -> Option<Game> {
     let title = item["title"].as_str()?;
-    if item.get("mainGameItem").is_some_and(|m| !m.is_null()) {
-        return None;
-    }
     let categories: Vec<&str> = item["categories"]
         .as_array()
         .into_iter()
@@ -380,6 +389,7 @@ fn game_from_catalog(asset: &Asset, item: &Value) -> Option<Game> {
         managed_by: attribute("ThirdPartyManagedApp")
             .filter(|v| !v.is_empty())
             .map(str::to_owned),
+        dlc_of: item["mainGameItem"]["id"].as_str().map(str::to_owned),
     })
 }
 
@@ -439,7 +449,9 @@ mod tests {
         assert_eq!(game.cover.as_deref(), Some("https://x/t.jpg"));
         let mut dlc = item.clone();
         dlc["mainGameItem"] = json!({"id": "x"});
-        assert_eq!(game_from_catalog(&asset, &dlc), None);
+        assert_eq!(game.dlc_of, None);
+        let dlc = game_from_catalog(&asset, &dlc).unwrap();
+        assert_eq!(dlc.dlc_of.as_deref(), Some("x"));
         assert_eq!(game_from_catalog(&asset, &Value::Null), None);
     }
 }

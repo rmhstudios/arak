@@ -45,7 +45,7 @@ impl Chunk {
 }
 
 /// One file in a depot.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ManifestFile {
     /// Relative path, validated to stay inside the install directory.
     pub path: PathBuf,
@@ -66,7 +66,7 @@ impl ManifestFile {
 }
 
 /// A decoded depot manifest.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Manifest {
     pub depot_id: u32,
     pub manifest_id: u64,

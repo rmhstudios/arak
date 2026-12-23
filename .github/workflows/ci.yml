@@ -164,6 +164,9 @@ jobs:
         run: |
           rustup toolchain install
           cargo test --package arak-core --lib --locked --no-run
+      - name: Read what Steam says about DLC, without an account
+        if: ${{ env.HAS_ACCOUNT == 'true' }}
+        run: cargo test --package arak-core --lib --locked -- --ignored --exact --nocapture steam::tests::steam_dlc_live
       - name: Sign in, read the library, download a build
         if: ${{ env.HAS_ACCOUNT == 'true' }}
         env:

@@ -11,22 +11,30 @@ use super::{App, icons, page, title};
 
 /// `Downloading · 1.2 GB of 4 GB · 38 MB/s · 2 min left`
 pub fn status(ui: &mut Ui, task: &Task) {
-    let mut parts = vec![task.phase()];
+    let parts = [task.phase(), amounts(task)];
+    let parts: Vec<_> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    widgets::small(ui, parts.join(DOT));
+}
+
+const DOT: &str = "  ·  ";
+
+/// `1.2 GB of 4 GB · 38 MB/s · 2 min left`, or nothing when there is no telling.
+pub fn amounts(task: &Task) -> String {
     let (done, total) = task.progress();
-    if total > 0 {
-        parts.push(format!("{} of {}", human_bytes(done), human_bytes(total)));
-        if let Some(speed) = task.speed() {
-            parts.push(format!("{}/s", human_bytes(speed as u64)));
-            let left = (total.saturating_sub(done)) as f64 / speed;
-            parts.push(match left as u64 {
-                0..60 => "under a minute left".into(),
-                s @ 60..5400 => format!("{} min left", s / 60 + 1),
-                s => format!("{} h left", s / 3600 + 1),
-            });
-        }
+    if total == 0 {
+        return String::new();
     }
-    parts.retain(|p| !p.is_empty());
-    widgets::small(ui, parts.join("  ·  "));
+    let mut parts = vec![format!("{} of {}", human_bytes(done), human_bytes(total))];
+    if let Some(speed) = task.speed() {
+        parts.push(format!("{}/s", human_bytes(speed as u64)));
+        let left = (total.saturating_sub(done)) as f64 / speed;
+        parts.push(match left as u64 {
+            0..60 => "under a minute left".into(),
+            s @ 60..5400 => format!("{} min left", s / 60 + 1),
+            s => format!("{} h left", s / 3600 + 1),
+        });
+    }
+    parts.join(DOT)
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
@@ -34,10 +42,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     page(ui, "activity", |ui| {
         title(ui, "Activity", "");
         if tasks.is_empty() {
-            widgets::card(ui, |ui| {
-                widgets::heading(ui, "Nothing yet");
-                widgets::muted(ui, "Downloads, installs and running games show up here.");
-            });
+            widgets::muted(ui, "Nothing yet");
         }
         for task in tasks {
             row(ui, &task);

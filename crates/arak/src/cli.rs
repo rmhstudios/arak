@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, bail, ensure};
 use arak_core::bottle::{Bottle, Sync};
 use arak_core::core::{Core, Game, Source};
+use arak_core::dlc::Choice;
 use arak_core::engine::Manifest;
 use arak_core::recipe::{self, Kind};
 use arak_core::renderer::{APPLE_LICENCE_TEXT, Renderer};
@@ -66,6 +67,16 @@ pub enum Command {
         game: String,
         #[arg(long)]
         bottle: Option<String>,
+    },
+    /// List a game's DLC, or add and remove it
+    Dlc {
+        game: String,
+        /// Install this one, by id or title
+        #[arg(long, value_name = "DLC")]
+        add: Vec<String>,
+        /// Delete this one's files and leave it out from now on
+        #[arg(long, value_name = "DLC")]
+        remove: Vec<String>,
     },
     /// Check a game's files and download what is damaged
     Verify { game: String },
@@ -376,13 +387,19 @@ pub async fn run(core: Core, command: Command) -> anyhow::Result<ExitCode> {
             };
             let bottle = bottle_or(bottle);
             let task = terminal_task(&game.title);
-            core.install(&game, &bottle, false, &task).await?;
+            core.install(&game, &bottle, false, &Choice::new(), &task)
+                .await?;
             println!("{} is installed.", game.title);
+        }
+        Command::Dlc { game, add, remove } => {
+            let game = find(&core, &game)?;
+            dlc(&core, &game, &add, &remove).await?;
         }
         Command::Verify { game } => {
             let game = find(&core, &game)?;
             ensure!(game.installed, "{} is not installed", game.title);
-            core.install(&game, &game.bottle, true, &terminal_task(&game.title))
+            let task = terminal_task(&game.title);
+            core.install(&game, &game.bottle, true, &Choice::new(), &task)
                 .await?;
             println!("{} is in order.", game.title);
         }
@@ -493,7 +510,6 @@ fn status(core: &Core) {
             }
         }
     }
-    println!("Known games      {}", core.compat().len());
 }
 
 async fn login(core: &Core, store: Store, account: Option<String>) -> anyhow::Result<()> {
@@ -600,6 +616,55 @@ fn library(core: &Core, filter: Option<&str>, installed: bool, json: bool) -> an
         if writeln!(out, "{mark} {:34} {:18} {}", g.key, verdict, g.title).is_err() {
             break;
         }
+    }
+    Ok(())
+}
+
+async fn dlc(core: &Core, game: &Game, add: &[String], remove: &[String]) -> anyhow::Result<()> {
+    if let Err(e) = core.look_up_dlc(game).await {
+        eprintln!("Showing what was known before: {e:#}");
+    }
+    let extras = core.extras(game);
+    let mut choice = Choice::new();
+    for (wanted, on) in add
+        .iter()
+        .map(|w| (w, true))
+        .chain(remove.iter().map(|w| (w, false)))
+    {
+        let d = extras
+            .dlc
+            .iter()
+            .find(|d| d.id == *wanted || d.title.eq_ignore_ascii_case(wanted))
+            .with_context(|| format!("{} has no DLC called {wanted}", game.title))?;
+        ensure!(d.owned || !on, "your account does not own {}", d.title);
+        choice.insert(d.id.clone(), on);
+    }
+    if !choice.is_empty() {
+        ensure!(game.installed, "{} is not installed", game.title);
+        let task = terminal_task(&game.title);
+        core.install(game, &game.bottle, false, &choice, &task)
+            .await?;
+    }
+    for d in core.extras(game).dlc {
+        let mark = match (d.installed, d.owned) {
+            (true, _) => "●",
+            (false, true) => "○",
+            (false, false) => " ",
+        };
+        let size = if d.size > 0 {
+            human_bytes(d.size)
+        } else {
+            String::new()
+        };
+        let note = match (d.owned, d.windows_only) {
+            (false, _) => "  (not owned)",
+            (true, true) => "  (Windows only)",
+            _ => "",
+        };
+        println!("{mark} {:10} {size:>9}  {}{note}", d.id, d.title);
+    }
+    if let Some(note) = extras.mac_note() {
+        println!("{note}");
     }
     Ok(())
 }

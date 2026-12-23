@@ -72,6 +72,22 @@ these repository secrets:
 | `MACOS_CERTIFICATE_PASSWORD` | The password of that file |
 | `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` | The account that notarizes, its team, and an app-specific password |
 
+## What Arak knows about games
+
+What a game's page says comes from these, best first:
+
+1. How long it ran on this Mac, from `settings.json`.
+2. `crates/arak-core/data/anticheat.json`, the anti-cheat each game uses.
+3. Steam's product info, read with the library: Steam tests Windows games under
+   Proton, its Wine, for SteamOS. It also names the processors a Mac version is
+   for, and which DLC has none.
+
+`games.json` adds the renderer and arguments a game needs, `recipes.json` the
+fixes applied before its first launch. Both are Arak's own to edit; nothing is
+fetched. Give a recipe a `tip` only when the player has to know or do something.
+
+`steam_dlc_live` checks the reading of product info against Steam.
+
 ## Updating the engine
 
 Engines are the JSON files in `crates/arak-core/data/engines`, in Highball's

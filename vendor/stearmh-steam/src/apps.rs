@@ -1,6 +1,6 @@
 //! Game library and product information (PICS).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
 use sha1::{Digest, Sha1};
@@ -243,6 +243,22 @@ impl SteamClient {
                 let first = kv.iter().next().and_then(|(_, v)| v.as_object()).cloned();
                 let root = first.unwrap_or(kv);
                 out.insert(id, root);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Every app and DLC in these packages.
+    pub async fn apps_in(&self, licenses: &[crate::License]) -> Result<HashSet<u32>, Error> {
+        let packages: Vec<(u32, u64)> = licenses
+            .iter()
+            .map(|l| (l.package_id, l.access_token))
+            .collect();
+        let mut out = HashSet::new();
+        for part in packages.chunks(250) {
+            for package in self.package_info(part).await?.into_values() {
+                let apps = package.obj("appids").into_iter().flat_map(KeyValues::iter);
+                out.extend(apps.filter_map(|(_, id)| u32::try_from(id.as_u64()?).ok()));
             }
         }
         Ok(out)

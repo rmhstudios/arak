@@ -40,33 +40,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 );
             });
             widgets::rule(ui);
-            widgets::setting(
-                ui,
-                "Look for new versions",
-                "Every change to Arak becomes a release on GitHub.",
-                |ui| {
-                    changed |=
-                        widgets::toggle(ui, &mut settings.check_updates, "Look for new versions")
-                            .changed();
-                },
-            );
-            widgets::rule(ui);
-            widgets::setting(
-                ui,
-                "Refresh compatibility reports",
-                &format!(
-                    "Once a week. {} games are known to this copy.",
-                    core.compat().len()
-                ),
-                |ui| {
-                    changed |= widgets::toggle(
-                        ui,
-                        &mut settings.refresh_compatibility,
-                        "Refresh compatibility reports",
-                    )
-                    .changed();
-                },
-            );
+            widgets::setting(ui, "Look for new versions", "", |ui| {
+                changed |=
+                    widgets::toggle(ui, &mut settings.check_updates, "Look for new versions")
+                        .changed();
+            });
         });
         if changed {
             core.update_settings(|s| {
@@ -75,7 +53,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 s.dark_theme = settings.dark_theme.clone();
                 s.default_bottle = settings.default_bottle.clone();
                 s.check_updates = settings.check_updates;
-                s.refresh_compatibility = settings.refresh_compatibility;
             });
         }
         ui.add_space(8.0);
@@ -235,10 +212,7 @@ fn engines(app: &mut App, ui: &mut Ui) {
         .map(|e| e.id().to_owned());
     widgets::card(ui, |ui| {
         widgets::heading(ui, "Engines");
-        widgets::muted(
-            ui,
-            "Wine with its graphics layers. New bottles use the marked one.",
-        );
+        widgets::muted(ui, "The Wine builds that games run on.");
         for manifest in Manifest::catalogue(system::macos_version()) {
             widgets::rule(ui);
             let have = installed.iter().find(|e| e.id() == manifest.id);
@@ -246,7 +220,7 @@ fn engines(app: &mut App, ui: &mut Ui) {
             let current = chosen.as_ref() == Some(&manifest.id);
             let about = match (&task, have) {
                 (Some(task), _) => task.phase(),
-                (None, Some(_)) if current => "Installed. Used for new bottles".into(),
+                (None, Some(_)) if current => "Used for new bottles".into(),
                 (None, Some(_)) => "Installed".into(),
                 (None, None) => format!("{} to download", human_bytes(manifest.download_size())),
             };
@@ -277,17 +251,12 @@ fn engines(app: &mut App, ui: &mut Ui) {
             ui,
             "Apple D3DMetal",
             if accepted {
-                "You accepted Apple’s licence. Direct3D 12 games can use it."
+                "Licence accepted"
             } else {
-                "Most Direct3D 12 games need it. It comes under Apple’s own licence."
+                "Most DirectX 12 games need it, and Apple’s licence accepted."
             },
             |ui| {
-                let label = if accepted {
-                    "Read again"
-                } else {
-                    "Read the licence"
-                };
-                if widgets::button(ui, None, label, Look::Outline).clicked() {
+                if widgets::button(ui, None, "Read the licence", Look::Outline).clicked() {
                     app.backend.state().licence_for = Some(String::new());
                 }
             },
@@ -305,10 +274,7 @@ fn about(app: &mut App, ui: &mut Ui) {
                     egui::RichText::new(format!("Arak {}", arak_core::update::VERSION))
                         .font(theme::strong(15.0)),
                 );
-                widgets::small(
-                    ui,
-                    "By RMH Studios. Free software under the GPL, version 3.",
-                );
+                widgets::small(ui, "RMH Studios  ·  GPL-3.0");
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if widgets::button(ui, None, "Check for updates", Look::Outline).clicked() {
@@ -325,9 +291,9 @@ fn about(app: &mut App, ui: &mut Ui) {
         ui.add_space(4.0);
         ui.label(
             egui::RichText::new(
-                "Arak stands on Wine, DXMT, DXVK, MoltenVK and Apple’s Game Porting Toolkit, on the \
-                 engine builds and reports of the Highball project, and on anti-cheat data from \
-                 AreWeAntiCheatYet. It is not affiliated with Valve, Epic Games or Apple.",
+                "Built on Wine, DXMT, DXVK, MoltenVK and Apple’s Game Porting Toolkit, in engine \
+                 builds by the Highball project. Anti-cheat data by AreWeAntiCheatYet. Not \
+                 affiliated with Valve, Epic Games or Apple.",
             )
             .size(12.0)
             .color(c().muted),
