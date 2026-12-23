@@ -74,6 +74,9 @@ pub struct Program {
     pub renderer: Option<Renderer>,
 }
 
+/// The `WINEDLLOVERRIDES` entry that keeps Steam's overlay out of games.
+pub const NO_STEAM_OVERLAY: &str = "gameoverlayrenderer,gameoverlayrenderer64=";
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
@@ -92,6 +95,9 @@ pub struct Config {
     pub avx: bool,
     /// Upscaling: games that offer DLSS get MetalFX instead.
     pub metalfx: bool,
+    /// Steam's overlay. It hooks into how a game draws, which can leave the
+    /// screen black, so Wine does not load it unless asked.
+    pub steam_overlay: bool,
     /// 0 for no limit.
     pub fps_cap: u32,
     pub retina: bool,
@@ -116,6 +122,7 @@ impl Default for Config {
             hud: false,
             avx: true,
             metalfx: false,
+            steam_overlay: false,
             fps_cap: 0,
             retina: false,
             command_is_control: true,
@@ -270,6 +277,7 @@ impl Bottle {
             "WINEDLLOVERRIDES".to_owned(),
             // Wine would otherwise put Windows shortcuts on the Mac's desktop.
             std::iter::once("winemenubuilder.exe=d")
+                .chain((!c.steam_overlay).then_some(NO_STEAM_OVERLAY))
                 .chain(c.dll_overrides.iter().map(String::as_str))
                 .collect::<Vec<_>>()
                 .join(";"),
@@ -576,8 +584,11 @@ mod tests {
         assert!(env["WINEDLLPATH_PREPEND"].ends_with("renderers/dxmt/wine"));
         assert_eq!(
             env["WINEDLLOVERRIDES"],
-            "winemenubuilder.exe=d;amd_ags_x64="
+            "winemenubuilder.exe=d;gameoverlayrenderer,gameoverlayrenderer64=;amd_ags_x64="
         );
+        b.config.steam_overlay = true;
+        let with = b.environment(&engine, Renderer::Dxmt, &Env::new()).unwrap();
+        assert!(!with["WINEDLLOVERRIDES"].contains("gameoverlay"));
         assert_eq!((&*env["WINEMSYNC"], &*env["WINEESYNC"]), ("1", "0"));
         assert_eq!(env["DXMT_CONFIG"], "d3d11.preferredMaxFrameRate=60;");
         assert!(env["DYLD_FALLBACK_LIBRARY_PATH"].starts_with(&*dir.path().to_string_lossy()));
@@ -603,7 +614,7 @@ mod tests {
         assert!(env["WINEDLLPATH_PREPEND"].contains("d9vk/wine:"));
         assert_eq!(
             env["WINEDLLOVERRIDES"],
-            "dxgi,d3d9,d3d10core,d3d11=n,b;winemenubuilder.exe=d"
+            "dxgi,d3d9,d3d10core,d3d11=n,b;winemenubuilder.exe=d;gameoverlayrenderer,gameoverlayrenderer64="
         );
         assert!(
             b.environment(&engine, Renderer::Vkd3d, &Env::new())

@@ -224,6 +224,11 @@ fn settings(app: &mut App, ui: &mut Ui, bottle: &Bottle, busy: bool) {
             "Games that offer DLSS get Apple’s upscaler in its place.",
         ),
         (
+            &mut config.steam_overlay,
+            "Steam overlay",
+            "Shift+Tab in games. It leaves some of them black.",
+        ),
+        (
             &mut config.avx,
             "AVX instructions",
             "Newer games need them. Needs macOS 15.",

@@ -166,6 +166,8 @@ pub enum BottleCommand {
         #[arg(long)]
         metalfx: Option<bool>,
         #[arg(long)]
+        steam_overlay: Option<bool>,
+        #[arg(long)]
         avx: Option<bool>,
         #[arg(long)]
         retina: Option<bool>,
@@ -682,6 +684,7 @@ async fn bottle(core: &Core, command: BottleCommand, default: &str) -> anyhow::R
             fps,
             hud,
             metalfx,
+            steam_overlay,
             avx,
             retina,
         } => {
@@ -696,6 +699,7 @@ async fn bottle(core: &Core, command: BottleCommand, default: &str) -> anyhow::R
             c.fps_cap = fps.unwrap_or(c.fps_cap);
             c.hud = hud.unwrap_or(c.hud);
             c.metalfx = metalfx.unwrap_or(c.metalfx);
+            c.steam_overlay = steam_overlay.unwrap_or(c.steam_overlay);
             c.avx = avx.unwrap_or(c.avx);
             c.retina = retina.unwrap_or(c.retina);
             b.save()?;

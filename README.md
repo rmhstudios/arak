@@ -57,6 +57,8 @@ starts.
   Direct3D 12 game needs it.
 - **Some games will not work.** Kernel anti-cheat (Fortnite, Valorant, recent
   Call of Duty) refuses to run outside Windows, and Arak says so beforehand.
+- **Steam's overlay is off.** It leaves some games black. Turn it on per bottle
+  if you need Shift+Tab.
 - **Not there yet:** Epic cloud saves and overlay, and Epic games that EA or
   Ubisoft install through their own launcher.
 - After an update, macOS may ask again whether Arak may use the sign-ins it
