@@ -14,10 +14,16 @@ libs=$WORK/libraries
 mkdir -p "$WORK/bin"
 native=
 if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then native="/usr/bin/arch -arm64 "; fi
+# Only the clang in /usr/bin looks for the SDK by itself.
+SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
+export SDKROOT
 for tool in clang clang++; do
   printf '#!/bin/sh\nexec %s%s -arch x86_64 "$@"\n' "$native" "$(xcrun -f $tool)" > "$WORK/bin/$tool-x86_64"
   chmod +x "$WORK/bin/$tool-x86_64"
 done
+echo 'int main(void) { return 0; }' > "$WORK/bin/hello.c"
+"$WORK/bin/clang-x86_64" -o "$WORK/bin/hello" "$WORK/bin/hello.c"
+"$WORK/bin/hello"
 ccache=$(command -v ccache || true)
 export CC="${ccache:+$ccache }$WORK/bin/clang-x86_64" CXX="${ccache:+$ccache }$WORK/bin/clang++-x86_64"
 

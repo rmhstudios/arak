@@ -248,19 +248,48 @@ impl Core {
         task: &Task,
     ) -> anyhow::Result<()> {
         let mut runner = self.runner(bottle)?;
-        ensure!(
-            Processes::scan(&runner.bottle.prefix())
-                .programs()
-                .is_empty(),
-            "a program is running in {bottle}. Quit it first"
-        );
+        idle(&runner.bottle)?;
         runner.stop().await?;
         runner.engine = self
             .engines()
             .into_iter()
             .find(|e| e.id() == engine)
             .context("that engine is not installed")?;
-        runner.initialise(task).await
+        let before = runner.bottle.config.clone();
+        let result = runner.initialise(task).await;
+        if result.is_err() {
+            // Back to the engine that worked, which updates the prefix again
+            // by itself if the new one got as far as changing it.
+            let _ = runner.stop().await;
+            runner.bottle.config = before;
+            runner.bottle.config.registry_synced.clear();
+            runner.bottle.save()?;
+        }
+        result
+    }
+
+    /// Makes an engine the one in use: new bottles get it, and the bottles that
+    /// were on the last one move over. A bottle given another engine keeps it.
+    pub async fn use_engine(&self, id: &str, task: &Task) -> anyhow::Result<()> {
+        ensure!(
+            self.engines().iter().any(|e| e.id() == id),
+            "{id} is not installed"
+        );
+        let last = self.default_engine().map(|e| e.id().to_owned());
+        let following: Vec<Bottle> = Bottle::list(&self.paths)
+            .into_iter()
+            .filter(|b| b.config.engine != id && Some(&b.config.engine) == last.as_ref())
+            .collect();
+        // Before any of them moves, so that a refusal changes nothing.
+        for b in &following {
+            idle(b)?;
+        }
+        for b in &following {
+            task.check()?;
+            self.switch_engine(&b.name, id, task).await?;
+        }
+        self.update_settings(|s| s.engine = id.to_owned());
+        Ok(())
     }
 
     pub async fn delete_bottle(&self, name: &str) -> anyhow::Result<()> {
@@ -1249,6 +1278,16 @@ impl Drop for Awake {
     }
 }
 
+/// Refuses while a program runs in the bottle.
+fn idle(bottle: &Bottle) -> anyhow::Result<()> {
+    ensure!(
+        Processes::scan(&bottle.prefix()).programs().is_empty(),
+        "A program is running in {}. Quit it first",
+        bottle.name
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1345,6 +1384,49 @@ mod tests {
             s.games.entry(game.key.clone()).or_default().renderer = Some(Renderer::Dxmt);
         });
         assert_eq!(choose().unwrap(), Renderer::Dxmt);
+    }
+
+    #[tokio::test]
+    async fn bottles_follow_the_engine_in_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = core(
+            dir.path(),
+            r#"d="$WINEPREFIX/drive_c/windows/system32"; mkdir -p "$d"; : > "$d/kernel32.dll""#,
+        );
+        let first = core.engines().remove(0);
+        let add = |id: &str| {
+            let root = core.paths.engines().join(id);
+            let copy = std::process::Command::new("cp")
+                .arg("-R")
+                .args([&first.root, &root])
+                .status();
+            assert!(copy.unwrap().success());
+            let mut manifest = first.manifest.clone();
+            manifest.id = id.to_owned();
+            crate::paths::write_json(&root.join("manifest.json"), &manifest).unwrap();
+        };
+        add("second");
+        add("third");
+        core.update_settings(|s| s.engine = first.id().to_owned());
+        Bottle::new(&core.paths, "Apart", "third")
+            .unwrap()
+            .save()
+            .unwrap();
+
+        let task = Task::detached();
+        assert!(core.use_engine("missing", &task).await.is_err());
+        core.use_engine("second", &task).await.unwrap();
+        let engine_of = |name| Bottle::load(&core.paths, name).unwrap().config.engine;
+        assert_eq!(core.default_engine().unwrap().id(), "second");
+        assert_eq!(engine_of("Main"), "second");
+        assert_eq!(engine_of("Apart"), "third");
+
+        // One that cannot start leaves everything as it was.
+        std::fs::remove_file(core.paths.engines().join("third/engine/bin/wine")).unwrap();
+        assert!(core.use_engine("third", &task).await.is_err());
+        assert_eq!(core.default_engine().unwrap().id(), "second");
+        assert_eq!(engine_of("Main"), "second");
+        assert!(Bottle::load(&core.paths, "Main").unwrap().config.ready);
     }
 
     #[tokio::test]
