@@ -22,6 +22,7 @@ cp -R "$WORK"/gstreamer/lib/. "$out/frameworks/"
 
 tar -xzf "$(fetch dxmt)" -C "$WORK/pack/dxmt" --strip-components 1
 cp -R "$WORK/pack/dxmt" "$out/renderers/dxmt/wine"
+cp -R "$out/dxmt/." "$out/renderers/dxmt/wine/"
 # Wine only looks for a builtin in an overlay when its own folder has one of
 # that name, and this one has no counterpart in Wine.
 for half in x86_64-windows i386-windows; do

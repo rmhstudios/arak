@@ -43,3 +43,4 @@ and in the files.
 | 0035 | `SIO_UDP_NETRESET` failed with 10045, set by the same game socket right before matchmaking. | Forza Horizon 6 (online) | Mikhail Zhadanov |
 | 1001 | Waking a thread that waits for several objects took a detour through the wineserver. | Everything | Arak |
 | 1002 | Steam sometimes hung at "Update complete, launching Steam..." because network I/O ended after its memory was freed. | Steam | Arak |
+| 1003 | A key press or a mouse movement took several refreshes to show. | Everything | Arak |

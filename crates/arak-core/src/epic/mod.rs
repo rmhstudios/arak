@@ -246,6 +246,7 @@ impl Epic {
         Extras {
             dlc: dlc.collect(),
             mac: None,
+            mods: None,
         }
     }
 

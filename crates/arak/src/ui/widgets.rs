@@ -389,14 +389,17 @@ pub fn chip(ui: &mut Ui, label: &str, color: Color32) -> Response {
     response
 }
 
-/// A one-line field in the studio's shape.
+/// A one-line field in the studio's shape. No two on a page have the same hint:
+/// it is what the field is known by, so that typing goes on when something
+/// above it comes or goes.
 pub fn field(ui: &mut Ui, value: &mut String, hint: &str, width: f32, secret: bool) -> Response {
     ui.add(
         egui::TextEdit::singleline(value)
+            .id(egui::Id::unique(("field", hint)))
             .hint_text(hint)
             .password(secret)
             .margin(egui::Margin::symmetric(14, 9))
-            .desired_width(width - 28.0),
+            .desired_width(width),
     )
 }
 

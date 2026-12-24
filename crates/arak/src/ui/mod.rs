@@ -16,7 +16,9 @@ mod setup;
 mod theme;
 mod widgets;
 
+use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
+use std::process::Stdio;
 use std::sync::Arc;
 
 use arak_core::core::Core;
@@ -105,19 +107,18 @@ pub fn run(core: Core, runtime: tokio::runtime::Handle, page: Option<Page>) -> a
     eframe::run_native(
         "Arak",
         options,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, core, runtime, page)))),
+        Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, core, runtime, page)))),
     )
     .map_err(|e| anyhow::anyhow!("could not open the window: {e}"))
 }
 
 impl App {
     fn new(
-        cc: &eframe::CreationContext<'_>,
+        ctx: &egui::Context,
         core: Core,
         runtime: tokio::runtime::Handle,
         page: Option<Page>,
     ) -> Self {
-        let ctx = &cc.egui_ctx;
         theme::install(ctx);
         let core = Arc::new(core);
         set_appearance(ctx, &core.settings());
@@ -445,6 +446,26 @@ pub fn title(ui: &mut Ui, title: &str, about: &str) {
 }
 
 impl eframe::App for App {
+    /// The Windows Steam would go on without a window. Another process sees to
+    /// it, so that Arak is gone at once and a game can be played to its end.
+    fn on_exit(&mut self, #[cfg(not(target_os = "macos"))] _gl: Option<&eframe::glow::Context>) {
+        if !self.backend.core.has_leftovers() {
+            return;
+        }
+        let finish = std::env::current_exe().and_then(|arak| {
+            std::process::Command::new(arak)
+                .arg("finish")
+                .process_group(0)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+        });
+        if let Err(e) = finish {
+            tracing::warn!("Steam may stay open: {e}");
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         theme::update(&ctx);

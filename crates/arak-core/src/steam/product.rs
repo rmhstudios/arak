@@ -256,6 +256,7 @@ pub(super) fn extras(
     Extras {
         dlc,
         mac: product.mac,
+        mods: None,
     }
 }
 

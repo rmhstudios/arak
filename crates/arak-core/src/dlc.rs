@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::steam::workshop::Mod;
+
 /// What to do about each add-on, by its id: have it, or leave it out. Those
 /// not named stay as they are.
 pub type Choice = BTreeMap<String, bool>;
@@ -39,6 +41,8 @@ pub enum MacBuild {
 pub struct Extras {
     pub dlc: Vec<Dlc>,
     pub mac: Option<MacBuild>,
+    /// Workshop mods subscribed to, if the game has a Workshop.
+    pub mods: Option<Vec<Mod>>,
 }
 
 impl Extras {
@@ -161,6 +165,7 @@ mod tests {
         let mut e = Extras {
             mac: Some(MacBuild::Intel),
             dlc: vec![dlc("Repentance", true), dlc("Repentance+", false)],
+            ..Extras::default()
         };
         assert_eq!(
             e.mac_note().unwrap(),

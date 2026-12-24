@@ -34,3 +34,6 @@ wry = "0.58"
 # Development only: the app is for the Mac, but its interface runs anywhere.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "glow", "wayland", "x11", "clipboard", "links"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
