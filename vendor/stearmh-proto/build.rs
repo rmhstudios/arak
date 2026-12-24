@@ -23,6 +23,7 @@ const ROOTS: &[&str] = &[
     "steammessages_contentsystem.steamclient.proto",
     "steammessages_friendmessages.steamclient.proto",
     "steammessages_player.steamclient.proto",
+    "steammessages_publishedfile.steamclient.proto",
     "content_manifest.proto",
 ];
 

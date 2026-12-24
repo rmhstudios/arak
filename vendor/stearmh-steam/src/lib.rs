@@ -7,6 +7,7 @@
 //! * [`friends`] — presence and one-to-one chat.
 //! * [`store`] — store front, search and app pages.
 //! * [`content`] — SteamPipe depot downloads (manifests, chunk decryption, decompression).
+//! * [`workshop`] — Workshop search, subscriptions and downloads.
 //!
 //! The crate contains no `unsafe` code and never logs secrets.
 
@@ -22,6 +23,7 @@ pub mod packet;
 pub mod steamid;
 pub mod store;
 mod transport;
+pub mod workshop;
 
 pub use client::{Event, License, LogonCredentials, Persona, Session, SteamClient};
 pub use enums::{EChatEntryType, EFriendRelationship, EPersonaState, EResult};

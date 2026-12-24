@@ -5,6 +5,7 @@
 //! games check for. It keeps its own sign-in, separate from Arak's.
 
 mod product;
+pub mod workshop;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -373,7 +374,10 @@ impl Steam {
         let product = self.products().remove(&app_id).unwrap_or_default();
         let app = bottle.and_then(|b| installed(b).remove(&app_id));
         let kept = read_json(&self.kept_file(app_id)).unwrap_or_default();
-        product::extras(title, product, &addons, app.as_ref(), &kept)
+        Extras {
+            mods: self.mods(app_id, app.as_ref()),
+            ..product::extras(title, product, &addons, app.as_ref(), &kept)
+        }
     }
 
     /// Forgets what only mattered while the game was installed.
@@ -938,6 +942,24 @@ mod tests {
         assert!(app.is_fully_installed());
         assert!(steam.updates(&name, &[app]).await.unwrap().is_empty());
         println!("downloaded a build");
+
+        // Subscribes to a mod it does not have and undoes all of that again.
+        let workshop = 250_900;
+        let before = client.subscriptions(workshop).await.unwrap();
+        let found = client.search_workshop(workshop, "", 20).await.unwrap();
+        let new = |i: &&stearmh_steam::workshop::Item| before.iter().all(|b| b.id != i.id);
+        let item = found.iter().find(new).expect("the Workshop is empty").id;
+        let subscribed = steam.subscribe(&name, workshop, item, true).await;
+        let after = client.subscriptions(workshop).await;
+        let added: Vec<u64> = after.iter().flatten().filter(new).map(|i| i.id).collect();
+        for id in added.iter().copied().chain([item]) {
+            let _ = steam.subscribe(&name, workshop, id, false).await;
+        }
+        subscribed.expect("Steam did not take the subscription");
+        assert!(added.contains(&item), "the subscription is not in the list");
+        let left = client.subscriptions(workshop).await.unwrap();
+        assert!(!left.iter().any(|i| i.id == item), "it did not go again");
+        println!("subscribed to a mod and left it again");
 
         steam.sign_out(&name).await;
         assert!(steam.refresh(&name).await.is_err() && steam.cached().is_empty());

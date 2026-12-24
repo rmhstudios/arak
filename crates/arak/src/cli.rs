@@ -13,6 +13,7 @@ use arak_core::dlc::Choice;
 use arak_core::engine::Manifest;
 use arak_core::recipe::{self, Kind};
 use arak_core::renderer::{APPLE_LICENCE_TEXT, Renderer};
+use arak_core::steam::workshop;
 use arak_core::steam::{Guard, SignIn};
 use arak_core::system;
 use arak_core::task::{Task, human_bytes};
@@ -78,6 +79,19 @@ pub enum Command {
         #[arg(long, value_name = "DLC")]
         remove: Vec<String>,
     },
+    /// List a game's Workshop mods, find more, and add or remove them
+    Mods {
+        game: String,
+        /// Look for mods
+        #[arg(long, value_name = "TEXT")]
+        search: Option<String>,
+        /// Subscribe to this one, by its id or link
+        #[arg(long, value_name = "MOD")]
+        add: Vec<String>,
+        /// Unsubscribe from this one, by its id or link
+        #[arg(long, value_name = "MOD")]
+        remove: Vec<String>,
+    },
     /// Check a game's files and download what is damaged
     Verify { game: String },
     /// Delete a game's files
@@ -127,6 +141,9 @@ pub enum Command {
     },
     /// Install the latest version of Arak
     Update,
+    /// Ends what is left in the bottles once the last game has quit
+    #[command(hide = true)]
+    Finish,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -395,6 +412,42 @@ pub async fn run(core: Core, command: Command) -> anyhow::Result<ExitCode> {
             let game = find(&core, &game)?;
             dlc(&core, &game, &add, &remove).await?;
         }
+        Command::Mods {
+            game,
+            search,
+            add,
+            remove,
+        } => {
+            let game = find(&core, &game)?;
+            let ids = |list: Vec<String>| -> anyhow::Result<Vec<u64>> {
+                let id = |m: &String| {
+                    workshop::id_in(m).with_context(|| format!("{m} is not a mod's id or link"))
+                };
+                list.iter().map(id).collect()
+            };
+            let (add, remove) = (ids(add)?, ids(remove)?);
+            for (id, on) in add
+                .into_iter()
+                .map(|id| (id, true))
+                .chain(remove.into_iter().map(|id| (id, false)))
+            {
+                let task = terminal_task(&game.title);
+                core.set_mod(&game, id, on, &task).await?;
+            }
+            let list = if let Some(text) = search {
+                core.search_mods(&game, &text).await?
+            } else {
+                if let Err(e) = core.look_up_dlc(&game).await {
+                    eprintln!("Showing what was known before: {e:#}");
+                }
+                let mods = core.extras(&game).mods;
+                mods.with_context(|| format!("{} has no Workshop", game.title))?
+            };
+            for m in list {
+                let mark = if m.installed { "●" } else { "○" };
+                println!("{mark} {:11} {:>9}  {}", m.id, human_bytes(m.size), m.title);
+            }
+        }
         Command::Verify { game } => {
             let game = find(&core, &game)?;
             ensure!(game.installed, "{} is not installed", game.title);
@@ -478,6 +531,7 @@ pub async fn run(core: Core, command: Command) -> anyhow::Result<ExitCode> {
                 }
             }
         }
+        Command::Finish => core.finish().await?,
         Command::Update => match arak_core::update::check(&core.http).await? {
             None => println!("Arak {} is the latest version.", arak_core::update::VERSION),
             Some(release) => {

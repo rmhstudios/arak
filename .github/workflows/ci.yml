@@ -80,6 +80,32 @@ jobs:
         run: |
           arak component install corefonts
           test -f "$ARAK_HOME/bottles/Main/prefix/drive_c/windows/Fonts/arial.ttf"
+      # Nobody has signed these builds with an Apple certificate. A copy that
+      # updated itself must still open without macOS stepping in.
+      - name: Update itself
+        if: ${{ !cancelled() }}
+        run: |
+          app=$RUNNER_TEMP/update/Arak.app
+          mkdir "$RUNNER_TEMP/update"
+          ditto -x -k "$RUNNER_TEMP/packed/Arak-macos-arm64.zip" "$RUNNER_TEMP/update"
+          for wait in 20 40 0; do
+            "$app/Contents/MacOS/arak" update 2>&1 | tee update.txt && break
+            # GitHub limits how often one address may ask, and Macs here share.
+            if ! grep -qE '403|429' update.txt; then exit 1; fi
+            sleep $wait
+          done
+          version=$("$app/Contents/MacOS/arak" --version)
+          if [ "$version" = "arak 0.0.0" ]; then
+            echo "::warning title=Updating itself::GitHub refused to say which version is the latest"
+            exit 0
+          fi
+          echo "now $version"
+          codesign --verify --deep --strict "$app"
+          if xattr -r "$app" | grep com.apple.quarantine; then exit 1; fi
+          open -n "$app"
+          sleep 8
+          pgrep -f "$app/Contents/MacOS/arak"
+          pkill -f "$app/Contents/MacOS/arak"
       - name: Pictures of the app
         if: ${{ !cancelled() }}
         run: |
@@ -168,9 +194,9 @@ jobs:
         run: |
           rustup toolchain install
           cargo test --package arak-core --lib --locked --no-run
-      - name: Read what Steam says about DLC, without an account
+      - name: Read what Steam says about DLC and download mods, without an account
         if: ${{ env.HAS_ACCOUNT == 'true' }}
-        run: cargo test --package arak-core --lib --locked -- --ignored --exact --nocapture steam::tests::steam_dlc_live
+        run: cargo test --package arak-core --lib --locked -- --ignored --exact --nocapture steam::tests::steam_dlc_live steam::workshop::tests::mods_live
       - name: Sign in, read the library, download a build
         if: ${{ env.HAS_ACCOUNT == 'true' }}
         env:

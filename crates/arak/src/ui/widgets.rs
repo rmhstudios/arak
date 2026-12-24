@@ -399,7 +399,7 @@ pub fn field(ui: &mut Ui, value: &mut String, hint: &str, width: f32, secret: bo
             .hint_text(hint)
             .password(secret)
             .margin(egui::Margin::symmetric(14, 9))
-            .desired_width(width - 28.0),
+            .desired_width(width),
     )
 }
 

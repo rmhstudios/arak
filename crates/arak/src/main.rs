@@ -49,6 +49,8 @@ fn run(cli: cli::Cli) -> anyhow::Result<ExitCode> {
         .enable_all()
         .build()?;
     let core = arak_core::core::Core::open(arak_core::paths::Paths::discover()?)?;
+    // Kept to the end of this process.
+    let _hold = (!matches!(cli.command, Some(cli::Command::Finish))).then(|| core.hold());
     let result = match cli.command {
         Some(command) => runtime.block_on(cli::run(core, command)),
         None => {

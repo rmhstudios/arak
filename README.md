@@ -37,6 +37,7 @@ starts.
 | **Everything else** | Drop an `.exe` or `.msi` on the window. EA, Ubisoft Connect, Battle.net and Rockstar install with one button. |
 | **Graphics** | DXMT for Direct3D 10 and 11, Apple's D3DMetal for 11 and 12, DXVK for 9 to 11, WineD3D as the fallback. Chosen per game; change it when you know better. |
 | **DLC** | See which DLC you own, choose what to install and add or remove it later. Arak says which of it the Mac version lacks, such as Repentance for The Binding of Isaac, and installs the Windows version that has it. |
+| **Mods** | Find Steam Workshop mods on the game's page, or subscribe on Steam's. Arak downloads and updates them before the game starts. |
 | **Compatibility** | What to expect of each game, from how it ran on your Mac, Steam's own tests under Wine and its anti-cheat. Known fixes are applied on first launch. |
 | **Speed** | Msync, AVX through Rosetta, MetalFX in place of DLSS, a frame rate limit and Metal's performance display, per bottle. |
 | **Looks** | Paper by day and Ember by night, following your Mac, or any of the other sixteen themes of [rmhstudios.com](https://rmhstudios.com). |

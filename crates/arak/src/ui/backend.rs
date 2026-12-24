@@ -11,6 +11,7 @@ use arak_core::core::{Blocker, Core, Game, Source};
 use arak_core::dlc::{Choice, Extras};
 use arak_core::engine::{Engine, Manifest};
 use arak_core::renderer::Renderer;
+use arak_core::steam::workshop::Mod;
 use arak_core::steam::{Guard, SignIn};
 use arak_core::system;
 use arak_core::task::{State as TaskState, Task};
@@ -51,6 +52,8 @@ pub struct State {
     pub games: Arc<Vec<Game>>,
     /// Add-ons and Mac versions of the games that were looked at.
     pub extras: HashMap<String, Arc<Extras>>,
+    /// The Workshop search that was asked for last.
+    pub mod_search: ModSearch,
     pub bottles: Arc<Vec<Bottle>>,
     pub engines: Arc<Vec<Engine>>,
     /// What keeps each renderer from running with the engine in use.
@@ -78,6 +81,14 @@ pub struct Backend {
     state: Arc<Mutex<State>>,
     codes: Arc<Mutex<Option<mpsc::Sender<String>>>>,
     login: Arc<Mutex<Option<tokio::task::AbortHandle>>>,
+}
+
+#[derive(Clone, Default)]
+pub struct ModSearch {
+    pub key: String,
+    pub text: String,
+    /// `None` until Steam answers.
+    pub found: Option<Result<Arc<Vec<Mod>>, String>>,
 }
 
 impl Backend {
@@ -293,6 +304,45 @@ impl Backend {
                 Ok(()) => show(&this, &game),
                 Err(e) => tracing::info!("add-ons not looked up: {e:#}"),
             }
+        });
+    }
+
+    /// Searches a game's Workshop once the typing stops.
+    pub fn search_mods(&self, game: &Game, text: &str) {
+        let (this, game, text) = (self.clone(), game.clone(), text.trim().to_owned());
+        this.state().mod_search = ModSearch {
+            key: game.key.clone(),
+            text: text.clone(),
+            found: None,
+        };
+        if text.is_empty() {
+            return;
+        }
+        let runtime = self.runtime.clone();
+        runtime.spawn(async move {
+            let wanted = || {
+                let s = this.state();
+                s.mod_search.key == game.key && s.mod_search.text == text
+            };
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            if !wanted() {
+                return;
+            }
+            let found = this.core.search_mods(&game, &text).await;
+            if wanted() {
+                let found = found.map(Arc::new).map_err(|e| format!("{e:#}"));
+                this.state().mod_search.found = Some(found);
+                this.ctx.request_repaint();
+            }
+        });
+    }
+
+    /// Subscribes to a Workshop mod or ends that.
+    pub fn set_mod(&self, key: &str, item: &Mod, on: bool) {
+        let Some(game) = self.find(key) else { return };
+        let id = item.id;
+        self.run(item.title.clone(), key, move |b, task| async move {
+            b.core.set_mod(&game, id, on, &task).await
         });
     }
 

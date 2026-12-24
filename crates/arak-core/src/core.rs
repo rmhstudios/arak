@@ -1,6 +1,7 @@
 //! Everything together: one library over every store, and one way to start
 //! anything in it.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -17,6 +18,7 @@ use crate::pe;
 use crate::recipe;
 use crate::renderer::{APPLE_LICENCE, Availability, Renderer};
 use crate::settings::Settings;
+use crate::steam::workshop::Mod;
 use crate::steam::{self, Steam};
 use crate::system;
 use crate::task::Task;
@@ -493,11 +495,15 @@ impl Core {
         }
     }
 
-    /// Asks the store about a game's add-ons.
+    /// Asks the store about a game's add-ons and mods.
     pub async fn look_up_dlc(&self, game: &Game) -> anyhow::Result<()> {
         // Epic's come with the library.
         if let (Some(id), Some(account)) = (game.steam_id, self.settings().steam_account) {
-            self.steam.look_up_dlc(&account, id).await?;
+            let (dlc, mods) = tokio::join!(
+                self.steam.look_up_dlc(&account, id),
+                self.steam.look_up_mods(&account, id)
+            );
+            dlc.and(mods)?;
         }
         Ok(())
     }
@@ -576,6 +582,11 @@ impl Core {
                     .lock()
                     .expect("updates lock")
                     .retain(|u| *u != id);
+                if let Err(e) = self.sync_mods(&runner, &account, id, task).await {
+                    task.check()?;
+                    // The game itself is fine. Play tries again.
+                    task.log(format!("Mods: {e:#}"));
+                }
                 Ok(())
             }
             (Source::Epic, _, Some(app)) => {
@@ -592,6 +603,56 @@ impl Core {
             }
             _ => bail!("{} cannot be installed from here", game.title),
         }
+    }
+
+    /// Brings a game's Workshop mods in line with the subscriptions.
+    async fn sync_mods(
+        &self,
+        runner: &Runner,
+        account: &str,
+        id: u32,
+        task: &Task,
+    ) -> anyhow::Result<()> {
+        let plan = self.steam.plan_mods(account, &runner.bottle, id);
+        let plan = tokio::time::timeout(Duration::from_secs(10), plan).await;
+        let Some(work) = plan.context("Steam does not answer")?? else {
+            return Ok(());
+        };
+        self.quit_idle_steam(runner, task).await?;
+        // Busy with another game. It sees to the mods itself.
+        if Processes::scan(&runner.bottle.prefix()).has_program("steam.exe") {
+            return Ok(());
+        }
+        self.steam.sync_mods(work, task).await
+    }
+
+    /// Finds mods for a Steam game.
+    pub async fn search_mods(&self, game: &Game, text: &str) -> anyhow::Result<Vec<Mod>> {
+        let id = game.steam_id.context("not a Steam game")?;
+        let account = self.settings().steam_account;
+        let account = account.context("sign in to Steam first")?;
+        self.steam.search_mods(&account, id, text).await
+    }
+
+    /// Subscribes to a Workshop mod, or ends that, and brings the game's
+    /// files up to date.
+    pub async fn set_mod(
+        &self,
+        game: &Game,
+        item: u64,
+        on: bool,
+        task: &Task,
+    ) -> anyhow::Result<()> {
+        let id = game.steam_id.context("not a Steam game")?;
+        let account = self.settings().steam_account;
+        let account = account.context("sign in to Steam first")?;
+        task.set_phase("Asking Steam");
+        self.steam.subscribe(&account, id, item, on).await?;
+        if !game.installed {
+            return Ok(());
+        }
+        let runner = self.runner(&game.bottle)?;
+        self.sync_mods(&runner, &account, id, task).await
     }
 
     /// Adds a game that is free on Steam to the library.
@@ -625,7 +686,11 @@ impl Core {
                 let app = steam::installed(&runner.bottle)
                     .remove(&id)
                     .context("not installed")?;
-                tokio::task::spawn_blocking(move || stearmh_library::uninstall(&app)).await??;
+                tokio::task::spawn_blocking(move || {
+                    steam::workshop::remove_all(&app)?;
+                    anyhow::Ok(stearmh_library::uninstall(&app)?)
+                })
+                .await??;
                 self.steam.forget(id);
                 Ok(())
             }
@@ -809,6 +874,13 @@ impl Core {
         let through_steam = game.source == Source::Steam && !own.without_steam;
         if through_steam {
             self.prepare_steam(&mut runner, task).await?;
+        }
+        if let (Source::Steam, Some(id), Some(account)) =
+            (game.source, game.steam_id, self.settings().steam_account)
+            && let Err(e) = self.sync_mods(&runner, &account, id, task).await
+        {
+            task.check()?;
+            task.log(format!("Playing with the mods that are here. {e:#}"));
         }
         task.set_phase("Starting");
         task.set_total(0);
@@ -1171,6 +1243,65 @@ impl Core {
         self.runner(bottle)?.stop().await
     }
 
+    /// Marks this process as using the bottles for as long as the file is
+    /// open, so that [`Core::finish`] in another one keeps its hands off.
+    pub fn hold(&self) -> Option<std::fs::File> {
+        let file = std::fs::File::create(self.paths.home.join("in-use.lock")).ok()?;
+        file.lock_shared().ok()?;
+        Some(file)
+    }
+
+    fn is_held(&self) -> bool {
+        std::fs::File::create(self.paths.home.join("in-use.lock"))
+            .is_ok_and(|f| f.try_lock().is_err())
+    }
+
+    /// Whether anything still runs in a bottle, Wine's own programs included.
+    pub fn has_leftovers(&self) -> bool {
+        let bottles = Bottle::list(&self.paths);
+        let mut all = bottles.iter().map(|b| Processes::scan(&b.prefix()));
+        all.any(|p| p.is_running())
+    }
+
+    /// Ends the Windows Steam and what Wine leaves running, once no game needs
+    /// them. For after Arak is closed: gives up when it is opened again.
+    pub async fn finish(&self) -> anyhow::Result<()> {
+        self.finish_every(Duration::from_secs(3)).await
+    }
+
+    async fn finish_every(&self, pause: Duration) -> anyhow::Result<()> {
+        let mut quiet: BTreeMap<String, u32> = BTreeMap::new();
+        let mut held = 0;
+        loop {
+            // The one that is closing takes a moment, too.
+            held = if self.is_held() { held + 1 } else { 0 };
+            if held > 3 {
+                return Ok(());
+            }
+            let mut busy = held > 0;
+            for bottle in Bottle::list(&self.paths) {
+                if !Processes::scan(&bottle.prefix()).is_running() {
+                    continue;
+                }
+                busy = true;
+                let looks = quiet.entry(bottle.name.clone()).or_default();
+                let game = !only_steam(&bottle);
+                *looks = if game || held > 0 { 0 } else { *looks + 1 };
+                // Launchers hand over to games, and Steam uploads saves.
+                if *looks < 3 {
+                    continue;
+                }
+                let runner = self.runner(&bottle.name)?;
+                self.quit_steam(&runner, &Task::detached()).await?;
+                runner.stop().await?;
+            }
+            if !busy {
+                return Ok(());
+            }
+            tokio::time::sleep(pause).await;
+        }
+    }
+
     /// Bottles with a program running in them.
     pub fn busy_bottles(&self) -> Vec<String> {
         Bottle::list(&self.paths)
@@ -1212,12 +1343,15 @@ fn program_path_of(key: &str) -> &str {
 /// Whether a program from `dir` is running in the bottle.
 /// Whether Steam's client is open in a bottle with nothing else going on.
 fn is_steam_idle(bottle: &Bottle) -> bool {
-    let processes = Processes::scan(&bottle.prefix());
-    processes.has_program("steam.exe")
-        && processes
-            .programs()
-            .iter()
-            .all(|p| p.name().starts_with("steam") || p.name().starts_with("gameoverlay"))
+    Processes::scan(&bottle.prefix()).has_program("steam.exe") && only_steam(bottle)
+}
+
+/// Whether nothing but Steam and Wine's own programs run in a bottle.
+fn only_steam(bottle: &Bottle) -> bool {
+    Processes::scan(&bottle.prefix())
+        .programs()
+        .iter()
+        .all(|p| p.name().starts_with("steam") || p.name().starts_with("gameoverlay"))
 }
 
 /// What to expect of a Mac game that is on this disk.
@@ -1354,6 +1488,50 @@ mod tests {
         let key = core.add_program("Main", &file, "").unwrap();
         assert_eq!(key, "program:Main:Games/My Game/Play.exe");
         core.game(&key).unwrap()
+    }
+
+    /// Steam stays while a game runs and goes after it.
+    #[tokio::test]
+    async fn finishes_after_the_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let asked = dir.path().join("asked");
+        // `steam.exe -shutdown` ends the Steam that runs.
+        let script = r#"case "$*" in *-shutdown) touch "$ASKED"; kill $(cat "$ASKED.pid");; esac"#
+            .replace("$ASKED", &asked.to_string_lossy());
+        let core = core(dir.path(), &script);
+        let bottle = Bottle::load(&core.paths, "Main").unwrap();
+        std::fs::create_dir_all(bottle.steam_dir()).unwrap();
+        let start = |name: &str, seconds: &str| {
+            std::process::Command::new("bash")
+                .args(["-c", "exec -a \"$0\" sleep \"$1\"", name, seconds])
+                .env("WINEPREFIX", bottle.prefix())
+                .spawn()
+                .unwrap()
+        };
+        assert!(!core.has_leftovers());
+        let mut steam = start(r"C:\Program Files (x86)\Steam\steam.exe", "60");
+        std::fs::write(dir.path().join("asked.pid"), steam.id().to_string()).unwrap();
+        let mut game = start(r"C:\Games\Play.exe", "60");
+        // Reaped as they end, or they would still count as running.
+        let steam = std::thread::spawn(move || steam.wait());
+        let pause = Duration::from_millis(50);
+
+        // Arak is open again: nothing is touched.
+        let open = core.hold().unwrap();
+        core.finish_every(pause).await.unwrap();
+        assert!(!asked.exists() && core.has_leftovers());
+        drop(open);
+
+        let finish = core.finish_every(pause);
+        tokio::pin!(finish);
+        let wait = tokio::time::timeout(Duration::from_secs(1), &mut finish);
+        assert!(wait.await.is_err(), "it waits for the game");
+        assert!(!asked.exists());
+        game.kill().unwrap();
+        game.wait().unwrap();
+        finish.await.unwrap();
+        assert!(asked.exists() && !core.has_leftovers());
+        steam.join().unwrap().unwrap();
     }
 
     #[tokio::test]

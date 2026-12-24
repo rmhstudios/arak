@@ -7,6 +7,7 @@ use arak_core::dlc::{Choice, Dlc, Extras};
 use arak_core::recipe;
 use arak_core::renderer::Renderer;
 use arak_core::settings::GameSettings;
+use arak_core::steam::workshop::{self, Mod};
 use arak_core::system;
 use arak_core::task::human_bytes;
 use eframe::egui::{self, Rect, Sense, Ui, UiBuilder, pos2, vec2};
@@ -24,6 +25,8 @@ pub struct View {
     bottle: String,
     /// Add-ons switched on or off and not yet installed or removed.
     dlc: Choice,
+    /// What to look for in the Workshop.
+    search: String,
 }
 
 impl View {
@@ -96,6 +99,7 @@ pub fn show(app: &mut App, ui: &mut Ui, key: &str) {
             settings,
             bottle: app.default_bottle(),
             dlc: Choice::new(),
+            search: String::new(),
         };
         app.backend.look_at(&game);
     }
@@ -298,6 +302,87 @@ fn dlc(app: &mut App, ui: &mut Ui, game: &Game, extras: &Extras) {
     ui.add_space(8.0);
 }
 
+/// The game's Workshop mods and a search for more.
+fn mods(app: &mut App, ui: &mut Ui, game: &Game, extras: &Extras) {
+    let (Some(mods), Some(id)) = (&extras.mods, game.steam_id) else {
+        return;
+    };
+    let busy = app.backend.task_for(&game.key).is_some();
+    let mut change: Option<(Mod, bool)> = None;
+    widgets::card(ui, |ui| {
+        ui.horizontal(|ui| {
+            widgets::heading(ui, "Workshop");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if widgets::icon_button(ui, icons::EXTERNAL_LINK, "Open the Workshop").clicked() {
+                    let _ = system::open(&workshop::page(id));
+                }
+            });
+        });
+        let width = ui.available_width();
+        if widgets::field(ui, &mut app.game.search, "Search for mods", width, false).changed() {
+            app.backend.search_mods(game, &app.game.search);
+        }
+        ui.add_space(4.0);
+        let search = app.backend.state().mod_search.clone();
+        if app.game.search.trim().is_empty() || search.key != game.key {
+            for (i, m) in mods.iter().enumerate() {
+                if i > 0 {
+                    widgets::rule(ui);
+                }
+                mod_row(ui, m, true, busy, &mut change);
+            }
+            return;
+        }
+        match &search.found {
+            None => {
+                ui.spinner();
+            }
+            Some(Err(e)) => {
+                widgets::muted(ui, e);
+            }
+            Some(Ok(found)) if found.is_empty() => {
+                widgets::muted(ui, "Nothing found");
+            }
+            Some(Ok(found)) => {
+                for (i, m) in found.iter().enumerate() {
+                    if i > 0 {
+                        widgets::rule(ui);
+                    }
+                    let have = mods.iter().any(|have| have.id == m.id);
+                    mod_row(ui, m, have, busy, &mut change);
+                }
+            }
+        }
+    });
+    ui.add_space(8.0);
+    if let Some((item, on)) = change {
+        app.backend.set_mod(&game.key, &item, on);
+    }
+}
+
+fn mod_row(ui: &mut Ui, m: &Mod, have: bool, busy: bool, change: &mut Option<(Mod, bool)>) {
+    let size = if m.size > 0 {
+        human_bytes(m.size)
+    } else {
+        String::new()
+    };
+    widgets::setting(ui, &m.title, &size, |ui| {
+        ui.add_enabled_ui(!busy, |ui| {
+            let (glyph, label) = if have {
+                (icons::X, "Unsubscribe")
+            } else {
+                (icons::PLUS, "Subscribe")
+            };
+            if widgets::icon_button(ui, glyph, label).clicked() {
+                *change = Some((m.clone(), !have));
+            }
+        });
+        if widgets::icon_button(ui, icons::EXTERNAL_LINK, "Open its page").clicked() {
+            let _ = system::open(&m.page());
+        }
+    });
+}
+
 /// `618 MB · Windows only`
 fn about_dlc(d: &Dlc) -> String {
     let mut parts = Vec::new();
@@ -322,6 +407,7 @@ fn options(app: &mut App, ui: &mut Ui, game: &Game, extras: &Extras) {
         ui.add_space(8.0);
     }
     dlc(app, ui, game, extras);
+    mods(app, ui, game, extras);
     let before = app.game.settings.clone();
     let mut change_licence = false;
     widgets::card(ui, |ui| {
