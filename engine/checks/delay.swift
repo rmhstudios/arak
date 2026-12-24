@@ -1,6 +1,8 @@
 // Measures how long a key takes to change the screen, in whatever window is in
 // front: `delay.c` under Wine, or the one this opens itself.
 import AppKit
+import Metal
+import QuartzCore
 import ScreenCaptureKit
 
 func post(_ event: CGEvent?) {
