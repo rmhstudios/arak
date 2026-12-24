@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, bail, ensure};
 
@@ -20,7 +20,7 @@ use crate::settings::Settings;
 use crate::steam::{self, Steam};
 use crate::system;
 use crate::task::Task;
-use crate::wine::{Launch, Processes, Runner};
+use crate::wine::{self, Launch, Processes, Runner};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Source {
@@ -902,7 +902,7 @@ impl Core {
             },
             label: game.title.clone(),
         };
-        let begun = std::time::Instant::now();
+        let begun = Instant::now();
         let mut running = runner.spawn(&launch).await?;
         let log = running.log.clone();
         // Keep the screen on: a controller does not count as activity.
@@ -912,7 +912,7 @@ impl Core {
             log: Some(log),
             ..Session::default()
         };
-        let mut seen: Option<std::time::Instant> = None;
+        let mut seen: Option<Instant> = None;
         let mut announced = false;
         let mut exited: Option<crate::wine::Outcome> = None;
         let mut gone = 0;
@@ -932,7 +932,7 @@ impl Core {
                 tokio::task::spawn_blocking(move || is_running(&bottle, &dir)).await?
             };
             if alive {
-                seen.get_or_insert_with(std::time::Instant::now);
+                seen.get_or_insert_with(Instant::now);
                 gone = 0;
                 if !announced {
                     announced = true;
@@ -1026,12 +1026,14 @@ impl Core {
         if let Some(note) = runner.prepare_for(&wanted).await? {
             task.log(note);
         }
-        // The updater trips over a known Wine crash and resumes when started
-        // again, and the client restarts itself after updating.
+        // The updater trips over a crash in Wine that our own engine has fixed
+        // (patch 1002). It then stops or hangs, and resumes when started again.
+        // The client also restarts itself after updating.
         for _ in 0..4 {
             let mut running = runner.spawn(&launch).await?;
             let mut quiet = 0;
             let mut ended = None;
+            let mut looked = Instant::now();
             loop {
                 tokio::select! {
                     outcome = running.wait(), if ended.is_none() => ended = Some(outcome?),
@@ -1050,9 +1052,15 @@ impl Core {
                     if quiet > 5 {
                         break;
                     }
+                } else if looked.elapsed() > Duration::from_secs(20) {
+                    looked = Instant::now();
+                    // Once this one is there, the updater is done.
+                    if !Processes::scan(&runner.bottle.prefix()).has_program("steamwebhelper.exe") {
+                        running.end_if_stuck();
+                    }
                 }
             }
-            if !ended.is_some_and(|o| o.log_contains("nested exception on signal stack")) {
+            if !ended.is_some_and(|o| o.log_contains(wine::DEAD_THREAD)) {
                 break;
             }
             task.log("Steam's updater stopped on a known problem. Starting it again");

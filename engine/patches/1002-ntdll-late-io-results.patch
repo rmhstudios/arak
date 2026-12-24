@@ -1,0 +1,74 @@
+ntdll: do not crash on the result of I/O whose memory is gone.
+
+A program can free an OVERLAPPED while its I/O still runs. Windows drops the
+result then. Wine interrupts the thread to write it, and a fault there, on the
+signal stack, ended the thread along with whatever locks it held. Steam's
+updater ran into this when it restarted Steam: the main thread died holding the
+loader lock, and Steam stayed at "Update complete, launching Steam..." forever.
+Not every time: the I/O has to end between the two.
+
+engine/checks/late-io.c does the same on purpose.
+
+Written for Arak. LGPL-2.1-or-later, like Wine.
+
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -309,6 +309,7 @@
+ extern BOOL virtual_check_buffer_for_write( void *ptr, SIZE_T size );
+ extern SIZE_T virtual_uninterrupted_read_memory( const void *addr, void *buffer, SIZE_T size );
+ extern NTSTATUS virtual_uninterrupted_write_memory( void *addr, const void *buffer, SIZE_T size );
++extern void virtual_write_async_result( void *addr, const void *buffer, SIZE_T size );
+ extern void virtual_set_force_exec( BOOL enable );
+ extern void virtual_enable_write_exceptions( BOOL enable );
+ extern void virtual_set_large_address_space(void);
+@@ -504,6 +505,26 @@
+      *                                   read Information
+      */
+ 
++    /* On the signal stack nothing catches a fault: it ends the thread, whatever locks it
++     * holds. The program may have freed the memory without waiting for its I/O to end. */
++    if (is_inside_signal_stack( &info ))
++    {
++        if (in_wow64_call())
++        {
++            IO_STATUS_BLOCK32 *io = wine_server_get_ptr( iosb );
++            ULONG info32 = info;
++            virtual_write_async_result( &io->Information, &info32, sizeof(info32) );
++            virtual_write_async_result( &io->Status, &status, sizeof(status) );
++        }
++        else
++        {
++            IO_STATUS_BLOCK *io = wine_server_get_ptr( iosb );
++            virtual_write_async_result( &io->Information, &info, sizeof(info) );
++            virtual_write_async_result( &io->Status, &status, sizeof(status) );
++        }
++        return;
++    }
++
+     if (in_wow64_call())
+     {
+         IO_STATUS_BLOCK32 *io = wine_server_get_ptr( iosb );
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -4956,6 +4956,21 @@
+ 
+ 
+ /***********************************************************************
++ *           virtual_write_async_result
++ *
++ * Write to memory that the program may have freed, without causing an exception.
++ */
++void virtual_write_async_result( void *addr, const void *buffer, SIZE_T size )
++{
++    if (!virtual_uninterrupted_write_memory( addr, buffer, size )) return;
++#ifdef __APPLE__
++    /* Either gone or not from us, such as a Unix library's own. The kernel can tell. */
++    mach_vm_write( mach_task_self(), (mach_vm_address_t)addr, (vm_offset_t)buffer, size );
++#endif
++}
++
++
++/***********************************************************************
+  *           virtual_set_force_exec
+  *
+  * Whether to force exec prot on all views.

@@ -233,6 +233,14 @@ jobs:
       - name: Install fonts through winetricks
         if: ${{ !cancelled() }}
         run: arak component install corefonts
+      - name: Results that come too late
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          for arch in i686 x86_64; do
+            arak run "$PWD/tests/late-io-$arch.exe" | tee late.txt
+            grep -q 'late results are fine' late.txt
+          done
       - name: The other engine
         if: ${{ !cancelled() }}
         run: |

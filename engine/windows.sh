@@ -22,7 +22,7 @@ tar -xJf "$(fetch gecko-x86)" -C "$share/gecko"
 tar -xJf "$(fetch gecko-x86_64)" -C "$share/gecko"
 
 # To check the engine with, not part of it: Wine's own tests of how threads
-# wait, and a benchmark.
+# wait, a benchmark, and what our patches fix.
 tests=$WORK/tests
 mkdir -p "$tests"
 for dll in kernel32 ntdll; do
@@ -33,3 +33,6 @@ done
 (cd "$engine/bench" && cargo build --release --locked --target x86_64-pc-windows-gnu \
   --target-dir "$WORK/bench")
 cp "$WORK/bench/x86_64-pc-windows-gnu/release/arak-bench.exe" "$tests/"
+for arch in i686 x86_64; do
+  $arch-w64-mingw32-gcc -O2 -Wall "$engine/checks/late-io.c" -o "$tests/late-io-$arch.exe" -lws2_32
+done

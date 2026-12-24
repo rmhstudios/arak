@@ -21,7 +21,7 @@ failed=0
 mkdir -p "$PRIVATE"
 
 result() { # result name ok?
-  if [ "$2" = 0 ]; then echo "ok      $1"; else echo "FAILED  $1"; failed=1; fi
+  if [ "$2" = 0 ]; then echo "ok      $1"; else echo "FAILED  $1"; echo "::warning title=Playing a game::$1"; failed=1; fi
 }
 code() {
   SECRET=$secret python3 - <<'PY'
