@@ -467,6 +467,7 @@ pub async fn run(core: Core, command: Command) -> anyhow::Result<ExitCode> {
         Command::Licence { accept } => {
             if accept {
                 core.accept_apple_licence();
+                core.add_d3dmetal(&terminal_task("D3DMetal")).await?;
                 println!("Accepted. D3DMetal is available to your games.");
             } else {
                 println!("{APPLE_LICENCE_TEXT}");

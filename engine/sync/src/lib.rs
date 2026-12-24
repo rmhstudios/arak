@@ -19,6 +19,14 @@
 //! thread that signals changes the object, then reads the list. All four are
 //! sequentially consistent, so at least one of the two sees the other.
 //!
+//! An event, a mutex or one count of a semaphore is of use to one thread, so
+//! only one is woken for it: waking a whole pool for one job costs more than the
+//! job. That thread may not take it, because it got something else or ran out of
+//! time in the same moment. So every thread that was in a list looks at the
+//! objects again after leaving it, and passes the wake-up on for each it does
+//! not take (`pass_on`). A thread that is awake already is never counted as the
+//! one woken, and neither is one that was killed.
+//!
 //! # Why a killed process does no harm
 //!
 //! There are no locks to leave behind. A name nobody removed costs one spare
@@ -43,7 +51,10 @@ pub struct Object {
 }
 const _: () = assert!(size_of::<Object>() == 16);
 
+const SEMAPHORE: u16 = 1;
+const AUTO_EVENT: u16 = 2;
 const MUTEX: u16 = 4;
+const AUTO_SERVER: u16 = 5;
 const ABANDONED: u32 = !0;
 
 impl Object {
@@ -55,9 +66,18 @@ impl Object {
             state != 0
         }
     }
+
+    /// How many threads can do something with it as it is now. `None` is all.
+    fn serves(&self) -> Option<u32> {
+        match self.kind {
+            SEMAPHORE => Some(self.state.load(SeqCst)),
+            AUTO_EVENT | AUTO_SERVER | MUTEX => Some(self.free_for(0).into()),
+            _ => None,
+        }
+    }
 }
 
-const PLACES: usize = 30;
+const PLACES: usize = 29;
 
 /// Who waits for one object. As large as a cache line of Apple's processors.
 #[repr(C, align(128))]
@@ -67,6 +87,8 @@ struct Waiters {
     several: AtomicU32,
     /// Threads asleep on the object itself, waiting for nothing else.
     single: AtomicU32,
+    /// Where to look for the next thread to wake, so that each gets its turn.
+    next: AtomicU32,
     threads: [AtomicU32; PLACES],
 }
 const _: () = assert!(size_of::<Waiters>() == 128);
@@ -165,6 +187,7 @@ impl Shared {
                 break;
             }
             listed += 1;
+            race();
             if object.free_for(thread) {
                 free = true;
                 break;
@@ -177,6 +200,7 @@ impl Shared {
                 _ => Wait::Again,
             };
         }
+        race();
         for (index, _) in objects.take(listed) {
             self.leave(index, thread);
         }
@@ -204,8 +228,8 @@ impl Shared {
         result
     }
 
-    /// Wakes everyone who waits for an object that was just signalled. Whether
-    /// that was anyone.
+    /// Wakes as many threads as an object that was just signalled is good for.
+    /// Whether that was anyone.
     fn signal(&self, index: u32, object: &Object) -> bool {
         let Some(waiters) = self.waiters(index) else {
             return os::wake(&object.state, true);
@@ -214,13 +238,38 @@ impl Shared {
         if waiters.several.load(SeqCst) == 0 {
             return woken;
         }
-        for place in &waiters.threads {
+        let mut left = object.serves();
+        let first = waiters.next.load(SeqCst) as usize;
+        for i in 0..PLACES {
+            if left == Some(0) {
+                break;
+            }
+            let at = (first + i) % PLACES;
+            let place = &waiters.threads[at];
             let thread = place.load(SeqCst);
-            if thread != 0 && self.word(thread).swap(AWAKE, SeqCst) == ASLEEP {
-                woken |= os::wake(self.word(thread), false);
+            race();
+            if thread != 0
+                && self.word(thread).swap(AWAKE, SeqCst) == ASLEEP
+                && os::wake(self.word(thread), false)
+            {
+                woken = true;
+                if let Some(left) = &mut left {
+                    *left -= 1;
+                    waiters.next.store(at as u32 + 1, SeqCst);
+                }
             }
         }
         woken
+    }
+
+    /// After a wait for several: whatever else is free may have been this
+    /// thread's to take, so someone else gets to know.
+    fn pass_on<'a>(&self, objects: impl Iterator<Item = (u32, &'a Object)>) {
+        for (index, object) in objects {
+            if object.serves().is_some_and(|n| n != 0) {
+                self.signal(index, object);
+            }
+        }
     }
 
     /// Forgets the threads listed for an object index that is about to be used
@@ -239,6 +288,13 @@ impl Shared {
         }
     }
 }
+
+/// Where threads can get in each other's way. The tests make them.
+#[cfg(not(test))]
+#[inline(always)]
+fn race() {}
+#[cfg(test)]
+use tests::race;
 
 fn timeout(ns: u64) -> Option<u64> {
     (ns != 0).then_some(ns)
@@ -290,6 +346,27 @@ pub unsafe extern "C" fn arak_wait_single(
 pub unsafe extern "C" fn arak_signal(shared: *const u8, index: u32, object: *const Object) -> bool {
     // SAFETY: promised by the caller.
     Shared(shared).signal(index, unsafe { &*object })
+}
+
+/// What a thread has to call after `arak_wait_several`, once it knows which of
+/// the objects it `took`: a place in the list, or anything else for none.
+///
+/// # Safety
+/// As for `arak_wait_several`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arak_pass_on(
+    shared: *const u8,
+    indices: *const u32,
+    objects: *const *const Object,
+    count: u32,
+    took: u32,
+) {
+    Shared(shared).pass_on(
+        (0..count)
+            .filter(|&i| i != took)
+            // SAFETY: promised by the caller.
+            .map(|i| unsafe { (*indices.add(i as usize), &**objects.add(i as usize)) }),
+    );
 }
 
 /// # Safety

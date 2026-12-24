@@ -18,9 +18,11 @@ use crate::system;
 use crate::task::Task;
 
 /// Manifests built into the app, best first.
-const BUNDLED: [&str; 4] = [
+const BUNDLED: [&str; 5] = [
     include_str!("../data/engines/x64-crossover26.3-r34.json"),
     include_str!("../data/engines/x64-crossover26.3-r35.json"),
+    // Ours, see engine/. Not first until it has run more games.
+    include_str!("../data/engines/x64-arak-1.json"),
     include_str!("../data/engines/x64-sikarugir10.0_6-r31.json"),
     include_str!("../data/engines/x64-sikarugir10.0_6-r30.json"),
 ];
@@ -66,6 +68,9 @@ pub struct Component {
     pub optional: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
+    /// A licence the user has to accept before this is even downloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_licence: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -77,6 +82,27 @@ pub struct Extract {
     pub into: String,
     #[serde(default, alias = "strip", skip_serializing_if = "Option::is_none")]
     pub subpath: Option<String>,
+    /// The only files and folders of `subpath` to keep, for an archive that is
+    /// mostly something else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only: Vec<String>,
+}
+
+impl Extract {
+    /// Whether a path in the archive is among what is kept.
+    fn keeps(&self, path: &Path) -> bool {
+        let path = path.strip_prefix(".").unwrap_or(path);
+        let top = Path::new(self.subpath.as_deref().unwrap_or_default());
+        self.only.is_empty() || self.only.iter().any(|o| path.starts_with(top.join(o)))
+    }
+}
+
+impl Component {
+    fn allowed(&self, licences: &BTreeSet<String>) -> bool {
+        self.needs_licence
+            .as_ref()
+            .is_none_or(|l| licences.contains(l))
+    }
 }
 
 impl Manifest {
@@ -122,6 +148,9 @@ impl Manifest {
                 if let Some(s) = &e.subpath {
                     join_inside(probe, s).with_context(|| format!("{name}: subpath"))?;
                 }
+                for o in &e.only {
+                    join_inside(probe, o).with_context(|| format!("{name}: only"))?;
+                }
             }
         }
         Ok(())
@@ -147,10 +176,12 @@ impl Manifest {
         self.requires.iter().any(|r| r == "rosetta2")
     }
 
+    /// Bytes to download, without what needs a licence accepted first.
     pub fn download_size(&self) -> u64 {
         let mut seen = BTreeSet::new();
         self.components
             .values()
+            .filter(|c| c.needs_licence.is_none())
             .filter(|c| seen.insert(&c.sha256))
             .map(|c| c.size)
             .sum()
@@ -267,6 +298,20 @@ impl Engine {
         self.renderer_dir(renderer).is_some()
     }
 
+    /// The part that adds a renderer once its licence is accepted, when the
+    /// engine has one and it is not there yet.
+    pub fn offers(&self, renderer: &str) -> Option<&Component> {
+        self.manifest
+            .components
+            .get(renderer)
+            .filter(|c| c.needs_licence.is_some() && !self.ships(renderer))
+    }
+
+    /// Whether the licences accepted so far cover a part.
+    pub fn allows(&self, component: &Component) -> bool {
+        component.allowed(&self.licences)
+    }
+
     pub fn audio_library(&self) -> Option<PathBuf> {
         Some(self.frameworks().join("libhbaudiobuf.dylib")).filter(|p| p.exists())
     }
@@ -373,7 +418,12 @@ pub async fn install(
     let staging = paths.engines().join(format!(".staging-{}", manifest.id));
     remove_dir(&staging)?;
     std::fs::create_dir_all(&staging)?;
-    let result = assemble(paths, http, manifest, &staging, task).await;
+    let parts: Vec<_> = manifest
+        .ordered()
+        .into_iter()
+        .filter(|(_, c)| c.allowed(licences))
+        .collect();
+    let result = assemble(paths, http, &parts, &staging, task).await;
     if let Err(e) = result {
         let _ = remove_dir(&staging);
         return Err(e);
@@ -400,6 +450,39 @@ pub async fn install(
     Ok(Engine { root, ..staged })
 }
 
+/// Downloads the part of an installed engine that adds a renderer, now that
+/// its licence is accepted. Nothing to do when it is there or not on offer.
+pub async fn add_renderer(
+    paths: &Paths,
+    http: &reqwest::Client,
+    engine: &Engine,
+    renderer: &str,
+    task: &Task,
+) -> anyhow::Result<()> {
+    let Some(component) = engine.offers(renderer) else {
+        return Ok(());
+    };
+    ensure!(engine.allows(component), "its licence is not accepted");
+    let extract = component.extract.as_ref().context("nothing to unpack")?;
+    let staging = engine.root.join(format!(".staging-{renderer}"));
+    remove_dir(&staging)?;
+    std::fs::create_dir_all(&staging)?;
+    let name = renderer.to_owned();
+    let result = assemble(paths, http, &[(&name, component)], &staging, task)
+        .await
+        .and_then(|()| {
+            let from = join_inside(&staging, &extract.into)?;
+            Ok(move_over(
+                &from,
+                &join_inside(&engine.root, &extract.into)?,
+            )?)
+        });
+    let _ = remove_dir(&staging);
+    result?;
+    let _ = std::fs::remove_file(archive_path(paths, component));
+    Ok(())
+}
+
 fn archive_path(paths: &Paths, component: &Component) -> PathBuf {
     let name = component.url.rsplit('/').next().unwrap_or("archive");
     let name: String = name
@@ -414,11 +497,10 @@ fn archive_path(paths: &Paths, component: &Component) -> PathBuf {
 async fn assemble(
     paths: &Paths,
     http: &reqwest::Client,
-    manifest: &Manifest,
+    components: &[(&String, &Component)],
     staging: &Path,
     task: &Task,
 ) -> anyhow::Result<()> {
-    let components = manifest.ordered();
     for (i, (name, component)) in components.iter().enumerate() {
         task.check()?;
         let step = format!("{name} ({} of {})", i + 1, components.len());
@@ -467,7 +549,7 @@ fn place(
     let unpacked = root.join(format!(".unpack-{name}"));
     remove_dir(&unpacked)?;
     std::fs::create_dir_all(&unpacked)?;
-    unpack(archive, &unpacked, task)?;
+    unpack(archive, &unpacked, extract, task)?;
     let source = match &extract.subpath {
         Some(sub) => join_inside(&unpacked, sub)?,
         None => unpacked.clone(),
@@ -505,7 +587,7 @@ fn move_over(source: &Path, dest: &Path) -> std::io::Result<()> {
 
 /// Unpacks a `.tar.xz` or `.tar.gz`. The tar crate refuses entries that
 /// would land outside `dest`, through `..` or through a link.
-fn unpack(archive: &Path, dest: &Path, task: &Task) -> anyhow::Result<()> {
+fn unpack(archive: &Path, dest: &Path, extract: &Extract, task: &Task) -> anyhow::Result<()> {
     use std::io::{BufReader, Read as _, Seek as _};
     let mut file = std::fs::File::open(archive)?;
     let mut magic = [0u8; 6];
@@ -524,7 +606,10 @@ fn unpack(archive: &Path, dest: &Path, task: &Task) -> anyhow::Result<()> {
     tar.set_overwrite(true);
     for entry in tar.entries()? {
         task.check()?;
-        entry?.unpack_in(dest)?;
+        let mut entry = entry?;
+        if extract.keeps(&entry.path()?) {
+            entry.unpack_in(dest)?;
+        }
     }
     Ok(())
 }
@@ -564,7 +649,11 @@ pub(crate) mod tests {
         };
         assert_eq!(ids((26, 5))[0], "x64-crossover26.3-r35");
         assert_eq!(ids((27, 0))[0], "x64-crossover26.3-r34");
-        assert_eq!(ids((27, 0)).len(), 4);
+        assert_eq!(ids((27, 0)).len(), 5);
+        // Ours can be chosen on every Mac, and is not chosen for anyone yet.
+        for macos in [(14, 0), (26, 5), (27, 0)] {
+            assert!(ids(macos)[1..].contains(&"x64-arak-1".to_owned()));
+        }
         for m in Manifest::catalogue((27, 0)) {
             assert!(m.needs_rosetta() && m.download_size() > 200_000_000);
         }
@@ -658,6 +747,61 @@ pub(crate) mod tests {
             .unwrap_err();
         assert!(format!("{err:#}").contains("checksum mismatch"), "{err:#}");
         assert!(engine.wine().exists());
+    }
+
+    /// D3DMetal comes inside a far larger archive, and only once Apple's
+    /// licence is accepted.
+    #[tokio::test]
+    async fn a_licensed_part_waits_for_its_licence() {
+        use crate::renderer::{APPLE_LICENCE, Availability, Renderer};
+        use sha2::Digest as _;
+        let dir = tempfile::tempdir().unwrap();
+        let data = tar_gz(&[
+            ("The Kit.app/lib/external/D3DMetal", b"apple"),
+            ("The Kit.app/lib/wine/x86_64-windows/d3d12.dll", b"12"),
+            ("The Kit.app/lib/wine/x86_64-windows/d3d12core.dll", b"no"),
+            ("The Kit.app/lib/wine/x86_64-windows/ntdll.dll", b"no"),
+            ("The Kit.app/bin/wine", b"no"),
+        ]);
+        let file = dir.path().join("kit.tar.gz");
+        std::fs::write(&file, &data).unwrap();
+        let mut engine = fake(&dir.path().join("engine"), &["dxmt"]);
+        let part = serde_json::from_value(serde_json::json!({
+            "kind": "renderer", "url": format!("file://{}", file.display()), "size": 7,
+            "sha256": hex::encode(sha2::Sha256::digest(&data)),
+            "needsLicence": APPLE_LICENCE,
+            "extract": {"into": "renderers/d3dmetal", "subpath": "The Kit.app/lib",
+                "only": ["external", "wine/x86_64-windows/d3d12.dll"]},
+        }))
+        .unwrap();
+        let before = engine.manifest.download_size();
+        engine.manifest.components.insert("d3dmetal".into(), part);
+        engine.manifest.validate().unwrap();
+        assert_eq!(engine.manifest.download_size(), before);
+
+        let paths = Paths::new(dir.path().join("home"));
+        paths.ensure().unwrap();
+        let http = download::http_client().unwrap();
+        let state = |e: &Engine| Renderer::D3dmetal.availability(e, 26);
+        assert_eq!(state(&engine), Availability::NeedsLicence);
+        let add =
+            async |e: &Engine| add_renderer(&paths, &http, e, "d3dmetal", &Task::detached()).await;
+        assert!(add(&engine).await.is_err());
+
+        engine.licences.insert(APPLE_LICENCE.into());
+        assert_eq!(state(&engine), Availability::NeedsDownload);
+        add(&engine).await.unwrap();
+        assert_eq!(state(&engine), Availability::Available);
+        let root = engine.root.join("renderers/d3dmetal");
+        assert!(root.join("external/D3DMetal").exists());
+        let dlls: Vec<_> = std::fs::read_dir(root.join("wine/x86_64-windows"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(dlls, ["d3d12.dll"]);
+        assert!(!engine.root.join(".staging-d3dmetal").exists());
+        // Nothing left to add.
+        add(&engine).await.unwrap();
     }
 
     #[test]

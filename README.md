@@ -54,6 +54,9 @@ starts.
   downloads. Once in the Windows version of Steam, which opens by itself the
   first time you play, because games need it for online play and copy
   protection. Tick “Remember me” there.
+- **There are several engines.** Arak starts with a proven one. Its own, built
+  from source with thread handling in Rust, is newer and can be chosen in
+  **Settings → Engines**. Your games stay when you switch.
 - **D3DMetal has a licence of its own.** Apple's, which Arak shows you before a
   Direct3D 12 game needs it.
 - **Some games will not work.** Kernel anti-cheat (Fortnite, Valorant, recent
@@ -104,7 +107,7 @@ are numbered, and how to turn on notarization.
 ## Credits
 
 Arak follows the path of [Highball](https://github.com/gauthierpiarrette/highball)
-and uses its engine builds. The heavy lifting is done by
+and uses its engine builds, next to [its own](engine). The heavy lifting is done by
 [Wine](https://www.winehq.org), [DXMT](https://github.com/3Shain/dxmt),
 [DXVK](https://github.com/doitsujin/dxvk),
 [MoltenVK](https://github.com/KhronosGroup/MoltenVK) and Apple's Game Porting

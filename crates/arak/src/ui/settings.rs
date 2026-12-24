@@ -251,20 +251,34 @@ fn engines(app: &mut App, ui: &mut Ui) {
         }
         widgets::rule(ui);
         let accepted = app.backend.core.apple_licence_accepted();
-        widgets::setting(
-            ui,
-            "Apple D3DMetal",
-            if accepted {
-                "Licence accepted"
-            } else {
-                "Most DirectX 12 games need it, and Apple’s licence accepted."
-            },
-            |ui| {
-                if widgets::button(ui, None, "Read the licence", Look::Outline).clicked() {
-                    app.backend.state().licence_for = Some(String::new());
+        let task = app.backend.task_for("d3dmetal");
+        let missing = app.backend.core.d3dmetal_to_download();
+        let about = match (&task, accepted, missing) {
+            (Some(task), ..) => task.phase(),
+            (None, true, Some(size)) => format!("{} to download", human_bytes(size)),
+            (None, true, None) => "Licence accepted".into(),
+            (None, false, _) => {
+                "Most DirectX 12 games need it, and Apple’s licence accepted.".into()
+            }
+        };
+        widgets::setting(ui, "Apple D3DMetal", &about, |ui| {
+            if let Some(task) = &task {
+                if widgets::button(ui, None, "Cancel", Look::Ghost).clicked() {
+                    task.cancel();
                 }
-            },
-        );
+                widgets::progress(ui, task.fraction(), 160.0);
+                return;
+            }
+            if accepted
+                && missing.is_some()
+                && widgets::button(ui, None, "Download", Look::Outline).clicked()
+            {
+                app.backend.add_d3dmetal();
+            }
+            if widgets::button(ui, None, "Read the licence", Look::Outline).clicked() {
+                app.backend.state().licence_for = Some(String::new());
+            }
+        });
     });
 }
 
@@ -295,9 +309,9 @@ fn about(app: &mut App, ui: &mut Ui) {
         ui.add_space(4.0);
         ui.label(
             egui::RichText::new(
-                "Built on Wine, DXMT, DXVK, MoltenVK and Apple’s Game Porting Toolkit, in engine \
-                 builds by the Highball project. Anti-cheat data by AreWeAntiCheatYet. Not \
-                 affiliated with Valve, Epic Games or Apple.",
+                "Built on Wine, DXMT, DXVK, MoltenVK and Apple’s Game Porting Toolkit, in our own \
+                 engine builds and the Highball project’s. Anti-cheat data by AreWeAntiCheatYet. \
+                 Not affiliated with Valve, Epic Games or Apple.",
             )
             .size(12.0)
             .color(c().muted),

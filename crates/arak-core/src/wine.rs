@@ -40,6 +40,28 @@ pub struct Running {
     pub started: Instant,
 }
 
+impl Running {
+    /// Ends the program if a thread of it crashed and others wait for that one,
+    /// which they would do forever.
+    pub fn end_if_stuck(&mut self) {
+        let log = std::fs::read(&self.log).unwrap_or_default();
+        if waits_for_the_dead(&String::from_utf8_lossy(&log)) {
+            let _ = self.child.start_kill();
+        }
+    }
+}
+
+/// What Wine writes when it ends a thread for a fault it could not pass on.
+pub const DEAD_THREAD: &str = ":err:virtual:virtual_setup_exception nested exception";
+
+fn waits_for_the_dead(log: &str) -> bool {
+    log.match_indices(DEAD_THREAD).any(|(at, _)| {
+        // The thread's number, which may follow other output on the same line.
+        log.get(at.saturating_sub(4)..at)
+            .is_some_and(|thread| log.contains(&format!("blocked by {thread},")))
+    })
+}
+
 /// How a program ended.
 #[derive(Clone, Debug)]
 pub struct Outcome {
@@ -980,6 +1002,39 @@ pub(crate) mod tests {
         // A password may start with anything.
         assert_eq!(line(&["a.exe", "-login", "me", "-p"])[3], "[hidden]");
         assert_eq!(line(&["game.exe", "map", "-x"]), ["game.exe", "map", "-x"]);
+    }
+
+    #[tokio::test]
+    async fn ends_a_program_that_waits_for_a_dead_thread() {
+        // From a real hang, with other output in front of the first line.
+        let crash = "[2026-12-24 02:47:30] Ad0024:err:virtual:virtual_setup_exception nested exception on signal stack addr 0x208693db9 stack 0x7ffcdd00";
+        let waits = |thread| {
+            format!(
+                "0120:err:sync:RtlpWaitForCriticalSection section 7BFA42E0 loader_section wait timed out in thread 0120, blocked by {thread}, retrying (60 sec)"
+            )
+        };
+        let slow = waits("0098");
+        assert!(!waits_for_the_dead(crash));
+        assert!(!waits_for_the_dead(&waits("0024")));
+        assert!(!waits_for_the_dead(&format!("{crash}\n{slow}")));
+
+        let dir = tempfile::tempdir().unwrap();
+        let script = format!("echo '{crash}'; echo '{}'; exec sleep 60", waits("0024"));
+        let launch = Launch {
+            command: vec!["x.exe".into()],
+            label: "x".into(),
+            ..Launch::default()
+        };
+        let mut running = scripted(dir.path(), &script).spawn(&launch).await.unwrap();
+        let outcome = loop {
+            running.end_if_stuck();
+            tokio::select! {
+                outcome = running.wait() => break outcome.unwrap(),
+                () = tokio::time::sleep(Duration::from_millis(50)) => {}
+            }
+            assert!(running.started.elapsed() < Duration::from_secs(20));
+        };
+        assert!(outcome.log_contains(DEAD_THREAD));
     }
 
     #[tokio::test]

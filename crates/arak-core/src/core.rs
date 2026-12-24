@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, bail, ensure};
 
@@ -20,7 +20,7 @@ use crate::settings::Settings;
 use crate::steam::{self, Steam};
 use crate::system;
 use crate::task::Task;
-use crate::wine::{Launch, Processes, Runner};
+use crate::wine::{self, Launch, Processes, Runner};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Source {
@@ -137,6 +137,32 @@ impl Core {
         self.update_settings(|s| {
             s.accepted_licences.insert(APPLE_LICENCE.to_owned());
         });
+    }
+
+    /// Downloads a renderer the engine offers but does not have yet.
+    async fn add_renderer(
+        &self,
+        engine: &Engine,
+        renderer: Renderer,
+        task: &Task,
+    ) -> anyhow::Result<()> {
+        engine::add_renderer(&self.paths, &self.http, engine, renderer.id(), task)
+            .await
+            .with_context(|| format!("adding {}", renderer.label()))
+    }
+
+    /// Bytes D3DMetal still takes to download for the engine in use.
+    pub fn d3dmetal_to_download(&self) -> Option<u64> {
+        let engine = self.default_engine()?;
+        engine.offers(Renderer::D3dmetal.id()).map(|c| c.size)
+    }
+
+    /// Adds D3DMetal to the engine in use, once its licence is accepted.
+    pub async fn add_d3dmetal(&self, task: &Task) -> anyhow::Result<()> {
+        match self.default_engine() {
+            Some(engine) => self.add_renderer(&engine, Renderer::D3dmetal, task).await,
+            None => Ok(()),
+        }
     }
 
     /// The engine new bottles get: the chosen one, else the recommended.
@@ -702,7 +728,7 @@ impl Core {
         // Someone's explicit choice either works or says why not.
         if let Some(renderer) = own.or(runner.bottle.config.renderer) {
             match renderer.availability(engine, macos) {
-                Availability::Available => return Ok(renderer),
+                Availability::Available | Availability::NeedsDownload => return Ok(renderer),
                 Availability::NeedsLicence => bail!(Blocker::AppleLicence),
                 _ => tracing::warn!("{}", renderer.problem(engine, macos).unwrap_or_default()),
             }
@@ -722,7 +748,7 @@ impl Core {
             None => return Ok(Renderer::fallback(engine, macos)),
         };
         match wanted.availability(engine, macos) {
-            Availability::Available => Ok(wanted),
+            Availability::Available | Availability::NeedsDownload => Ok(wanted),
             // Without it a DirectX 12 game cannot draw at all, so ask.
             Availability::NeedsLicence => bail!(Blocker::AppleLicence),
             _ => Ok(Renderer::fallback(engine, macos)),
@@ -772,6 +798,7 @@ impl Core {
             let (this, game, runner, program) = (self, game, &runner, program.as_deref());
             this.choose_renderer(game, runner, program)?
         };
+        self.add_renderer(&runner.engine, renderer, task).await?;
 
         // Known fixes, once.
         if let Some(recipe) = recipe::find(&game.report.id).filter(|r| !r.opt_in)
@@ -875,7 +902,7 @@ impl Core {
             },
             label: game.title.clone(),
         };
-        let begun = std::time::Instant::now();
+        let begun = Instant::now();
         let mut running = runner.spawn(&launch).await?;
         let log = running.log.clone();
         // Keep the screen on: a controller does not count as activity.
@@ -885,7 +912,7 @@ impl Core {
             log: Some(log),
             ..Session::default()
         };
-        let mut seen: Option<std::time::Instant> = None;
+        let mut seen: Option<Instant> = None;
         let mut announced = false;
         let mut exited: Option<crate::wine::Outcome> = None;
         let mut gone = 0;
@@ -905,7 +932,7 @@ impl Core {
                 tokio::task::spawn_blocking(move || is_running(&bottle, &dir)).await?
             };
             if alive {
-                seen.get_or_insert_with(std::time::Instant::now);
+                seen.get_or_insert_with(Instant::now);
                 gone = 0;
                 if !announced {
                     announced = true;
@@ -999,12 +1026,14 @@ impl Core {
         if let Some(note) = runner.prepare_for(&wanted).await? {
             task.log(note);
         }
-        // The updater trips over a known Wine crash and resumes when started
-        // again, and the client restarts itself after updating.
+        // The updater trips over a crash in Wine that our own engine has fixed
+        // (patch 1002). It then stops or hangs, and resumes when started again.
+        // The client also restarts itself after updating.
         for _ in 0..4 {
             let mut running = runner.spawn(&launch).await?;
             let mut quiet = 0;
             let mut ended = None;
+            let mut looked = Instant::now();
             loop {
                 tokio::select! {
                     outcome = running.wait(), if ended.is_none() => ended = Some(outcome?),
@@ -1023,9 +1052,15 @@ impl Core {
                     if quiet > 5 {
                         break;
                     }
+                } else if looked.elapsed() > Duration::from_secs(20) {
+                    looked = Instant::now();
+                    // Once this one is there, the updater is done.
+                    if !Processes::scan(&runner.bottle.prefix()).has_program("steamwebhelper.exe") {
+                        running.end_if_stuck();
+                    }
                 }
             }
-            if !ended.is_some_and(|o| o.log_contains("nested exception on signal stack")) {
+            if !ended.is_some_and(|o| o.log_contains(wine::DEAD_THREAD)) {
                 break;
             }
             task.log("Steam's updater stopped on a known problem. Starting it again");
@@ -1112,6 +1147,7 @@ impl Core {
         if let Some(problem) = renderer.problem(&runner.engine, macos) {
             bail!(problem);
         }
+        self.add_renderer(&runner.engine, renderer, task).await?;
         runner.sync_registry(renderer, task).await?;
         let file = PathBuf::from(command.first().context("nothing to run")?);
         let launch = Launch {

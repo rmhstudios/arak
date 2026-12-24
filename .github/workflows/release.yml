@@ -48,9 +48,26 @@ jobs:
       version: ${{ needs.version.outputs.version }}
     secrets: inherit
 
+  # First, so that no released app offers an engine that is not there.
+  engine:
+    name: Engine
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: engine/publish.sh
+
   release:
     name: Publish
-    needs: [version, build]
+    needs: [version, build, engine]
     runs-on: ubuntu-latest
     permissions:
       contents: write

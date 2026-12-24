@@ -92,4 +92,5 @@ fetched. Give a recipe a `tip` only when the player has to know or do something.
 
 Engines are the JSON files in `crates/arak-core/data/engines`, in Highball's
 manifest format. Add the new file, keep the old one while bottles may still use
-it, and check with `arak engine install <id>`.
+it, and check with `arak engine install <id>`. For our own engine see
+[engine/README.md](../engine/README.md).

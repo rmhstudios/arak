@@ -28,6 +28,8 @@ pub enum Renderer {
 pub enum Availability {
     Available,
     NeedsLicence,
+    /// Its licence is accepted; it comes with the first game that uses it.
+    NeedsDownload,
     NeedsMacOs(u32),
     NotShipped,
 }
@@ -85,7 +87,11 @@ impl Renderer {
             return Availability::Available;
         }
         if !engine.ships(self.id()) {
-            return Availability::NotShipped;
+            return match engine.offers(self.id()) {
+                Some(part) if engine.allows(part) => Availability::NeedsDownload,
+                Some(_) => Availability::NeedsLicence,
+                None => Availability::NotShipped,
+            };
         }
         // DXMT's shader library is built for macOS 15 (Metal 3.2); on 14 its
         // shaders are refused and games draw nothing.
@@ -105,7 +111,7 @@ impl Renderer {
     /// Why this renderer cannot run, as a sentence; `None` when it can.
     pub fn problem(self, engine: &Engine, macos: u32) -> Option<String> {
         match self.availability(engine, macos) {
-            Availability::Available => None,
+            Availability::Available | Availability::NeedsDownload => None,
             Availability::NeedsLicence => Some(format!(
                 "{} needs you to accept Apple's Game Porting Toolkit licence first (Settings, Engines)",
                 self.label()
@@ -140,7 +146,7 @@ impl Renderer {
         order.iter().copied().find(|r| {
             matches!(
                 r.availability(engine, macos),
-                Availability::Available | Availability::NeedsLicence
+                Availability::Available | Availability::NeedsLicence | Availability::NeedsDownload
             )
         })
     }

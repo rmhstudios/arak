@@ -7,6 +7,10 @@ time. The Rust library in engine/sync keeps the waiting threads in the memory
 msync shares already, so whoever signals wakes them directly. The old way stays
 for an object with more waiting threads than its list holds.
 
+Only one thread is woken for what only one can take, and each that was woken for
+nothing it took passes that on. Putting objects back after failing to take all
+of them now also wakes whoever came by in the meantime.
+
 Also saves the system calls that had no effect: waking an object nobody waits
 for, giving up the processor after waking nobody, and reading the clock for a
 wait without a timeout.
@@ -23,7 +27,7 @@ Written for Arak. LGPL-2.1-or-later, like Wine.
  #include <mach/vm_page_size.h>
  #include <mach/message.h>
  #include <mach/port.h>
-@@ -213,6 +214,15 @@
+@@ -213,6 +214,20 @@
  
  static int *shm_tid_map;
  
@@ -35,11 +39,16 @@ Written for Arak. LGPL-2.1-or-later, like Wine.
 +extern enum arak_wait arak_wait_single( const void *shared, unsigned int tid, int obj,
 +                                        const void *obj_shm, uint64_t timeout_ns );
 +extern bool arak_signal( const void *shared, unsigned int obj, const void *obj_shm );
++/* Only one thread is woken for what only one can take. Every thread that was in
++ * arak_wait_several calls this when it knows what it took, if anything, so that
++ * a wake-up it had no use for reaches the next. */
++extern void arak_pass_on( const void *shared, const int *objs, void *const *objs_shm,
++                          unsigned int count, unsigned int took );
 +
  static const mach_msg_bits_t msgh_bits_send = MACH_MSGH_BITS_REMOTE(MACH_MSG_TYPE_COPY_SEND);
  
  static inline mach_msg_return_t server_register_wait( unsigned int msgh_id, const int *objs,
-@@ -298,36 +308,23 @@
+@@ -298,36 +313,23 @@
          ERR("Failed to send server remove wait: %#x\n", mr);
  }
  
@@ -87,7 +96,7 @@ Written for Arak. LGPL-2.1-or-later, like Wine.
  }
  
  static inline int check_shm_contention( void **objs_shm, void *alert_obj_shm, int count, int tid )
-@@ -360,14 +357,26 @@
+@@ -360,14 +362,26 @@
                                       int count, ULONGLONG *end, int tid )
  {
      int ret, val;
@@ -99,7 +108,7 @@ Written for Arak. LGPL-2.1-or-later, like Wine.
      unsigned int msgh_id;
      int total_count = count + (alert_obj ? 1 : 0);
 +    enum arak_wait wait;
-+
+ 
 +    if (end)
 +    {
 +        ns_timeleft = update_timeout( *end ) * 100;
@@ -107,7 +116,7 @@ Written for Arak. LGPL-2.1-or-later, like Wine.
 +    }
 +    wait = arak_wait_several( shm_tid_map, tid, objs, objs_shm, count, alert_obj, alert_obj_shm, ns_timeleft );
 +    if (wait != ARAK_WAIT_FULL) return arak_wait_status( wait );
- 
++
 +    /* More threads wait for one of these than its list holds: let the server wake us. */
 +    ns_timeleft = 0;
      __atomic_store_n( addr, 2, __ATOMIC_RELEASE );
@@ -116,7 +125,7 @@ Written for Arak. LGPL-2.1-or-later, like Wine.
      mr = server_register_wait( msgh_id, objs, objs_shm, alert_obj, alert_obj_shm, count );
  
      if (mr != MACH_MSG_SUCCESS)
-@@ -423,7 +432,7 @@
+@@ -423,7 +437,7 @@
      return do_msync_cached;
  }
  
@@ -125,7 +134,7 @@ Written for Arak. LGPL-2.1-or-later, like Wine.
  static void **shm_addrs;
  static int shm_addrs_size;  /* length of the allocated shm_addrs array */
  static long pagesize;
-@@ -645,15 +654,15 @@
+@@ -645,15 +659,15 @@
      }
  }
  
@@ -145,7 +154,7 @@ Written for Arak. LGPL-2.1-or-later, like Wine.
  
      send_header.msgh_bits = msgh_bits_send;
      send_header.msgh_id = shm_idx;
-@@ -662,6 +671,7 @@
+@@ -662,6 +676,7 @@
  
      mach_msg2( &send_header, MACH_SEND_MSG, send_header.msgh_size, 0,
                 MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, 0 );
@@ -153,7 +162,7 @@ Written for Arak. LGPL-2.1-or-later, like Wine.
  }
  
  NTSTATUS msync_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
-@@ -700,14 +710,14 @@
+@@ -700,14 +715,14 @@
  
      if (!(current = __atomic_exchange_n( &event->signaled, 1, __ATOMIC_SEQ_CST )))
      {
@@ -170,7 +179,32 @@ Written for Arak. LGPL-2.1-or-later, like Wine.
      }
  
      if (prev_state) *prev_state = current;
-@@ -834,15 +844,17 @@
+@@ -798,6 +813,8 @@
+             return STATUS_USER_APC;
+ 
+         status = msync_wait_multiple( &obj, &obj_shm, alert_obj, alert_obj_shm, 1, end, tid );
++        /* Taking them all may have to wait for others first. */
++        arak_pass_on( shm_tid_map, &obj, &obj_shm, 1, ~0u );
+ 
+         if (__atomic_load_n( (int *)alert_obj_shm, __ATOMIC_SEQ_CST ))
+             return STATUS_USER_APC;
+@@ -809,13 +826,12 @@
+     return status;
+ }
+ 
+-NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,
+-                          int alert_obj, const LARGE_INTEGER *timeout )
++static NTSTATUS wait_objs( const DWORD count, const int *objs, void **objs_shm, BOOLEAN wait_any,
++                           int alert_obj, const LARGE_INTEGER *timeout, BOOL *listed )
+ {
+     static const LARGE_INTEGER zero = {0};
+ 
+     int current_tid = 0;
+-    static __thread void *objs_shm[MAXIMUM_WAIT_OBJECTS];
+     int *alert_obj_shm = NULL;
+     LARGE_INTEGER now;
+     int single_wait = 0;
+@@ -834,15 +850,17 @@
          if (count == 1) single_wait = 1;
      }
  
@@ -190,6 +224,63 @@ Written for Arak. LGPL-2.1-or-later, like Wine.
      }
  
      for (i = 0; i < count; i++)
+@@ -945,7 +963,10 @@
+             else if (single_wait)
+                 ret = msync_wait_single( objs[0], objs_shm[0], timeout ? &end : NULL, current_tid );
+             else
++            {
++                *listed = TRUE;
+                 ret = msync_wait_multiple( objs, objs_shm, alert_obj, alert_obj_shm, count, timeout ? &end : NULL, current_tid );
++            }
+ 
+             if (ret == STATUS_TIMEOUT) return STATUS_TIMEOUT;
+         } /* while (1) */
+@@ -1132,8 +1153,10 @@
+                 }
+                 default:
+                     /* doesn't need to be put back */
+-                    break;
++                    continue;
+                 }
++                /* Someone may have found it gone in the meantime. */
++                signal_all( objs_shm[i], objs[i] );
+             }
+         } /* while (1) */
+     } /* else (wait-all) */
+@@ -1141,6 +1164,11 @@
+     assert(0);  /* shouldn't reach here... */
+ 
+ userapc:
++    if (*listed)
++    {
++        *listed = FALSE;
++        arak_pass_on( shm_tid_map, objs, objs_shm, count, ~0u );
++    }
+     /* We have to make a server call anyway to get the APC to execute, so just
+      * delegate down to server_wait(). */
+     ret = server_wait( NULL, 0, SELECT_INTERRUPTIBLE | SELECT_ALERTABLE, &zero );
+@@ -1152,6 +1180,21 @@
+     return ret;
+ }
+ 
++NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,
++                          int alert_obj, const LARGE_INTEGER *timeout )
++{
++    static __thread void *objs_shm[MAXIMUM_WAIT_OBJECTS];
++    BOOL listed = FALSE;
++    NTSTATUS ret = wait_objs( count, objs, objs_shm, wait_any, alert_obj, timeout, &listed );
++
++    if (listed)
++    {
++        unsigned int took = ret >= STATUS_ABANDONED_WAIT_0 ? ret - STATUS_ABANDONED_WAIT_0 : ret;
++        arak_pass_on( shm_tid_map, objs, objs_shm, count, took );
++    }
++    return ret;
++}
++
+ #else /* __APPLE__ */
+ 
+ int do_msync(void)
 --- a/server/msync.c
 +++ b/server/msync.c
 @@ -35,6 +35,7 @@

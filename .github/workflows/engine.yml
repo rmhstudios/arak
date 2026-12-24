@@ -57,6 +57,7 @@ jobs:
           path: ~/.cache/ccache
           key: engine-windows-${{ hashFiles('engine/**') }}
           restore-keys: engine-windows-
+      - run: engine/sync/wine/check.sh
       - run: rustup target add x86_64-pc-windows-gnu
       - run: PATH=/usr/lib/ccache:$PATH engine/windows.sh
       - run: tar -cf windows.tar -C "$WORK/out" engine
@@ -156,6 +157,8 @@ jobs:
     name: Pack
     needs: [windows, mac]
     runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.name.outputs.name }}
     timeout-minutes: 30
     env:
       WORK: ${{ github.workspace }}/work
@@ -165,7 +168,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: engine-*
+          pattern: engine-{windows,mac,gstreamer}
           merge-multiple: true
       - run: |
           mkdir -p "$WORK/out"
@@ -173,12 +176,15 @@ jobs:
           tar -xf windows.tar -C "$WORK/out"
           tar -xf mac.tar -C "$WORK/out"
           engine/pack.sh "$(cat engine/VERSION)"
+      # publish.sh finds it by this once the app has the manifest.
+      - id: name
+        run: echo "name=engine-$(cat "$WORK"/dist/x64-arak-*.json | sha256sum | cut -c 1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: engine
+          name: ${{ steps.name.outputs.name }}
           path: work/dist
           compression-level: 0
-          retention-days: 14
+          retention-days: 30
 
   # The real thing, through the app, next to the engine it is to replace.
   try:
@@ -196,7 +202,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: engine
+          name: ${{ needs.pack.outputs.name }}
           path: engine-dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -227,6 +233,14 @@ jobs:
       - name: Install fonts through winetricks
         if: ${{ !cancelled() }}
         run: arak component install corefonts
+      - name: Results that come too late
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          for arch in i686 x86_64; do
+            arak run "$PWD/tests/late-io-$arch.exe" | tee late.txt
+            grep -q 'late results are fine' late.txt
+          done
       - name: The other engine
         if: ${{ !cancelled() }}
         run: |
@@ -292,7 +306,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: engine
+          name: ${{ needs.pack.outputs.name }}
           path: engine-dist
       - run: |
           rustup toolchain install
