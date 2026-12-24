@@ -1,0 +1,100 @@
+{
+  "id": "x64-arak-1",
+  "displayName": "Arak 1 (Wine 11.0)",
+  "arch": "x86_64",
+  "minMacOS": "14.0",
+  "requires": [
+    "rosetta2"
+  ],
+  "direct3D9": "wined3d",
+  "baseEnv": {
+    "DYLD_FALLBACK_LIBRARY_PATH": "${frameworks}",
+    "GST_PLUGIN_SYSTEM_PATH_1_0": "${frameworks}/gstreamer-1.0",
+    "WINEDEBUG": "fixme-all"
+  },
+  "rendererAppDefaults": {
+    "d3dmetal": {
+      "steamwebhelper.exe": {
+        "CommandLineAppend": "--in-process-gpu"
+      }
+    },
+    "dxmt": {
+      "steamwebhelper.exe": {
+        "CommandLineAppend": "--in-process-gpu"
+      }
+    }
+  },
+  "components": {
+    "wine": {
+      "kind": "engine",
+      "url": "https://github.com/rmhstudios/arak/releases/download/engine-1/arak-engine-1.tar.xz",
+      "sha256": "3bfd55272b0a65e43225367c8cca236839498f9c63f770a61990b0f78cab15a1",
+      "size": 185828732,
+      "license": "LGPL-2.1-or-later",
+      "extract": {
+        "into": "engine",
+        "subpath": "engine"
+      }
+    },
+    "frameworks": {
+      "kind": "frameworks",
+      "url": "https://github.com/rmhstudios/arak/releases/download/engine-1/arak-frameworks-1.tar.xz",
+      "sha256": "eb1d3fb42cf1e878834ed4a70a6c1f2ef8c2cd935241940d1573b78da43ed519",
+      "size": 17754460,
+      "license": "LGPL-2.1-or-later and others",
+      "extract": {
+        "into": "frameworks",
+        "subpath": "frameworks"
+      }
+    },
+    "renderers": {
+      "kind": "renderer",
+      "url": "https://github.com/rmhstudios/arak/releases/download/engine-1/arak-renderers-1.tar.xz",
+      "sha256": "5ea905e6474f73cd6860f76546297c121f99dd5ec888dcffe4241537832c2469",
+      "size": 13830912,
+      "license": "LGPL-2.1-or-later, Zlib",
+      "extract": {
+        "into": "renderers",
+        "subpath": "renderers"
+      }
+    },
+    "d3dmetal": {
+      "kind": "renderer",
+      "url": "https://github.com/Gcenx/game-porting-toolkit/releases/download/Game-Porting-Toolkit-3.0-3/game-porting-toolkit-3.0-3.tar.xz",
+      "sha256": "d377683937340f914823dbb2e1252b329cbf834ff58907d0293db8cebf0e392e",
+      "size": 239200808,
+      "license": "Apple Game Porting Toolkit",
+      "needsLicence": "apple-gptk-license-2023-08-17",
+      "version": "3.0",
+      "extract": {
+        "into": "renderers/d3dmetal",
+        "subpath": "Game Porting Toolkit.app/Contents/Resources/wine/lib",
+        "only": [
+          "external",
+          "wine/x86_64-windows/atidxx64.dll",
+          "wine/x86_64-windows/d3d10.dll",
+          "wine/x86_64-windows/d3d11.dll",
+          "wine/x86_64-windows/d3d12.dll",
+          "wine/x86_64-windows/dxgi.dll",
+          "wine/x86_64-windows/nvapi64.dll",
+          "wine/x86_64-windows/nvngx.dll",
+          "wine/x86_64-windows/nvngx-on-metalfx.dll",
+          "wine/x86_64-unix/atidxx64.so",
+          "wine/x86_64-unix/d3d10.so",
+          "wine/x86_64-unix/d3d11.so",
+          "wine/x86_64-unix/d3d12.so",
+          "wine/x86_64-unix/dxgi.so",
+          "wine/x86_64-unix/nvapi64.so",
+          "wine/x86_64-unix/nvngx.so",
+          "wine/x86_64-unix/nvngx-on-metalfx.so"
+        ]
+      }
+    },
+    "winetricks": {
+      "kind": "tool",
+      "url": "https://raw.githubusercontent.com/Winetricks/winetricks/5a59ea07513b24093bd90fad943ecf9543cf05bc/src/winetricks",
+      "sha256": "f35c29737ca08a583569e6a3752d52fbe23333c5acfad5f16c4177d25eaf3f4b",
+      "license": "LGPL-2.1-or-later"
+    }
+  }
+}

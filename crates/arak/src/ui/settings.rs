@@ -309,9 +309,9 @@ fn about(app: &mut App, ui: &mut Ui) {
         ui.add_space(4.0);
         ui.label(
             egui::RichText::new(
-                "Built on Wine, DXMT, DXVK, MoltenVK and Apple’s Game Porting Toolkit, in engine \
-                 builds by the Highball project. Anti-cheat data by AreWeAntiCheatYet. Not \
-                 affiliated with Valve, Epic Games or Apple.",
+                "Built on Wine, DXMT, DXVK, MoltenVK and Apple’s Game Porting Toolkit, in our own \
+                 engine builds and the Highball project’s. Anti-cheat data by AreWeAntiCheatYet. \
+                 Not affiliated with Valve, Epic Games or Apple.",
             )
             .size(12.0)
             .color(c().muted),
