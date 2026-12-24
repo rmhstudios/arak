@@ -381,6 +381,7 @@ fn options(app: &mut App, ui: &mut Ui, game: &Game, extras: &Extras) {
             .show(ui, |ui| {
                 let edit = ui.add(
                     egui::TextEdit::multiline(&mut app.game.environment)
+                        .id(egui::Id::unique("environment"))
                         .font(theme::mono(12.5))
                         .hint_text("NAME=value, one per line")
                         .desired_rows(3)

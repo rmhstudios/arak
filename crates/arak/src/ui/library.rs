@@ -386,3 +386,71 @@ fn tile(app: &mut App, ui: &mut Ui, game: &Game, rect: Rect) {
         app.go(Page::Game(game.key.clone()));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arak_core::{core::Core, paths::Paths};
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn typing_goes_on_when_the_page_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("settings.json"),
+            r#"{"checkUpdates": false}"#,
+        )
+        .unwrap();
+        let core = Core::open(Paths::new(dir.path())).unwrap();
+        assert!(!core.settings().check_updates);
+        let ctx = egui::Context::default();
+        let runtime = tokio::runtime::Handle::current();
+        let mut app = App::new(&ctx, core, runtime, None);
+
+        let frame = |app: &mut App, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1100.0, 800.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| show(app, ui));
+            out.textures_delta.clear();
+            out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Search" => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+        };
+        frame(&mut app, vec![]);
+        let at = frame(&mut app, vec![]).expect("the field says what it is for");
+        for pressed in [true, false] {
+            let click = egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(&mut app, vec![egui::Event::PointerMoved(at), click]);
+        }
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        // The first letter hides the panel above, deleting it brings it back.
+        for letter in ["i", "s", "a"] {
+            frame(&mut app, vec![egui::Event::Text(letter.into())]);
+        }
+        assert_eq!(app.library.search, "isa");
+        for _ in 0..3 {
+            frame(&mut app, vec![key(egui::Key::Backspace)]);
+        }
+        assert_eq!(app.library.search, "");
+        for letter in ["h", "e"] {
+            frame(&mut app, vec![egui::Event::Text(letter.into())]);
+        }
+        assert_eq!(app.library.search, "he");
+    }
+}

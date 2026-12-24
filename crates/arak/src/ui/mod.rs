@@ -105,19 +105,18 @@ pub fn run(core: Core, runtime: tokio::runtime::Handle, page: Option<Page>) -> a
     eframe::run_native(
         "Arak",
         options,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, core, runtime, page)))),
+        Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, core, runtime, page)))),
     )
     .map_err(|e| anyhow::anyhow!("could not open the window: {e}"))
 }
 
 impl App {
     fn new(
-        cc: &eframe::CreationContext<'_>,
+        ctx: &egui::Context,
         core: Core,
         runtime: tokio::runtime::Handle,
         page: Option<Page>,
     ) -> Self {
-        let ctx = &cc.egui_ctx;
         theme::install(ctx);
         let core = Arc::new(core);
         set_appearance(ctx, &core.settings());
