@@ -40,6 +40,10 @@ jobs:
     needs: build
     runs-on: macos-latest
     timeout-minutes: 100
+    # One account can play in one place at a time.
+    concurrency:
+      group: steam-play
+      cancel-in-progress: false
     env:
       HAS_STEAM: ${{ secrets.STEAM_USERNAME != '' && secrets.STEAM_PASSWORD != '' && secrets.STEAM_SHARED_SECRET != '' }}
     steps:

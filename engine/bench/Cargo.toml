@@ -1,0 +1,13 @@
+[package]
+name = "arak-bench"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-2.1-or-later"
+description = "Times how the engine's threads wait for each other"
+publish = false
+
+# Not part of the app.
+[workspace]
+
+[profile.release]
+panic = "abort"

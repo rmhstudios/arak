@@ -238,6 +238,15 @@ impl Backend {
         );
     }
 
+    pub fn use_engine(&self, manifest: &Manifest) {
+        let id = manifest.id.clone();
+        self.run(
+            manifest.display_name.clone(),
+            format!("engine:{id}"),
+            |b, task| async move { b.core.use_engine(&id, &task).await },
+        );
+    }
+
     pub fn remove_engine(&self, id: &str) {
         match self.core.remove_engine(id) {
             Ok(()) => self.notify("Engine removed", false),

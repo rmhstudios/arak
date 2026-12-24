@@ -139,11 +139,11 @@ pub enum Store {
 pub enum EngineCommand {
     /// Engines for this Mac
     List,
-    /// Download an engine
+    /// Download an engine, by name or from a manifest file
     Install { id: String },
     /// Delete an engine
     Remove { id: String },
-    /// Use an engine for new bottles
+    /// Switch to an engine, along with the bottles on the current one
     Use { id: String },
 }
 
@@ -672,6 +672,10 @@ async fn dlc(core: &Core, game: &Game, add: &[String], remove: &[String]) -> any
 async fn engine(core: &Core, command: EngineCommand) -> anyhow::Result<()> {
     let catalogue = Manifest::catalogue(system::macos_version());
     let known = |id: &str| {
+        if id.ends_with(".json") {
+            let json = std::fs::read_to_string(id).with_context(|| format!("reading {id}"))?;
+            return Manifest::parse(&json).with_context(|| format!("{id} is not an engine"));
+        }
         catalogue
             .iter()
             .find(|m| m.id == id)
@@ -682,7 +686,9 @@ async fn engine(core: &Core, command: EngineCommand) -> anyhow::Result<()> {
         EngineCommand::List => {
             let installed = core.engines();
             let current = core.default_engine().map(|e| e.id().to_owned());
-            for m in &catalogue {
+            let own = installed.iter().map(|e| &e.manifest);
+            let own = own.filter(|m| catalogue.iter().all(|c| c.id != m.id));
+            for m in catalogue.iter().chain(own) {
                 let state = if current.as_ref() == Some(&m.id) {
                     "in use".into()
                 } else if installed.iter().any(|e| e.id() == m.id) {
@@ -701,11 +707,7 @@ async fn engine(core: &Core, command: EngineCommand) -> anyhow::Result<()> {
         }
         EngineCommand::Remove { id } => core.remove_engine(&id)?,
         EngineCommand::Use { id } => {
-            ensure!(
-                core.engines().iter().any(|e| e.id() == id),
-                "{id} is not installed"
-            );
-            core.update_settings(|s| s.engine = id);
+            core.use_engine(&id, &terminal_task(&id)).await?;
         }
     }
     Ok(())

@@ -17,11 +17,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     page(ui, "settings", |ui| {
         title(ui, "Settings", "");
         let mut changed = false;
-        widgets::card(ui, |ui| changed |= appearance(ui, &mut settings));
-        if changed {
-            super::set_appearance(ui.ctx(), &settings);
-        }
-        ui.add_space(8.0);
         widgets::card(ui, |ui| {
             let bottles: Vec<(String, String)> = app
                 .backend
@@ -46,7 +41,15 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         .changed();
             });
         });
-        if changed {
+        ui.add_space(8.0);
+        engines(app, ui);
+        ui.add_space(8.0);
+        let mut themed = false;
+        widgets::card(ui, |ui| themed = appearance(ui, &mut settings));
+        if themed {
+            super::set_appearance(ui.ctx(), &settings);
+        }
+        if changed || themed {
             core.update_settings(|s| {
                 s.appearance = settings.appearance;
                 s.light_theme = settings.light_theme.clone();
@@ -55,8 +58,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 s.check_updates = settings.check_updates;
             });
         }
-        ui.add_space(8.0);
-        engines(app, ui);
         ui.add_space(8.0);
         about(app, ui);
     });
@@ -213,14 +214,20 @@ fn engines(app: &mut App, ui: &mut Ui) {
     widgets::card(ui, |ui| {
         widgets::heading(ui, "Engines");
         widgets::muted(ui, "The Wine builds that games run on.");
-        for manifest in Manifest::catalogue(system::macos_version()) {
+        let mut all = Manifest::catalogue(system::macos_version());
+        for engine in installed.iter() {
+            if all.iter().all(|m| m.id != engine.id()) {
+                all.push(engine.manifest.clone());
+            }
+        }
+        for manifest in all {
             widgets::rule(ui);
             let have = installed.iter().find(|e| e.id() == manifest.id);
             let task = app.backend.task_for(&format!("engine:{}", manifest.id));
             let current = chosen.as_ref() == Some(&manifest.id);
             let about = match (&task, have) {
                 (Some(task), _) => task.phase(),
-                (None, Some(_)) if current => "Used for new bottles".into(),
+                (None, Some(_)) if current => "In use".into(),
                 (None, Some(_)) => "Installed".into(),
                 (None, None) => format!("{} to download", human_bytes(manifest.download_size())),
             };
@@ -235,10 +242,7 @@ fn engines(app: &mut App, ui: &mut Ui) {
                         app.backend.remove_engine(&manifest.id);
                     }
                     if !current && widgets::button(ui, None, "Use", Look::Outline).clicked() {
-                        app.backend
-                            .core
-                            .update_settings(|s| s.engine = manifest.id.clone());
-                        app.backend.reload();
+                        app.backend.use_engine(&manifest);
                     }
                 } else if widgets::button(ui, None, "Install", Look::Outline).clicked() {
                     app.backend.install_engine(manifest.clone());
