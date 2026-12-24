@@ -1,12 +1,27 @@
 use super::*;
 use std::alloc::{Layout, alloc_zeroed};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
-const SEMAPHORE: u16 = 1;
-const AUTO_EVENT: u16 = 2;
 const MANUAL_EVENT: u16 = 3;
+
+/// Now and then, a thread loses its processor in the worst place.
+pub fn race() {
+    static SEEDS: AtomicU64 = AtomicU64::new(1);
+    thread_local!(static SEED: Cell<u64> = Cell::new(SEEDS.fetch_add(2, SeqCst)));
+    let n = SEED
+        .get()
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1);
+    SEED.set(n);
+    match n >> 60 {
+        0 => std::thread::yield_now(),
+        1 | 2 => linger((n >> 54) as u32 & 31),
+        _ => {}
+    }
+}
 
 #[derive(Clone, Copy)]
 struct World {
@@ -64,8 +79,29 @@ impl World {
         }
     }
 
+    /// What msync.c does, which includes passing wake-ups on.
+    fn wait_for(&self, thread: u32, indices: &[u32], time: Option<Duration>) -> Option<u32> {
+        let mut listed = false;
+        let took = self.wait_and_take(thread, indices, time, &mut listed);
+        if listed {
+            let others = indices.iter().filter(|&&i| Some(i) != took);
+            self.shared.pass_on(others.map(|&i| (i, self.object(i))));
+        }
+        took
+    }
+
     fn wait(&self, thread: u32, indices: &[u32], ms: Option<u64>) -> Option<u32> {
-        let end = ms.map(|ms| Instant::now() + Duration::from_millis(ms));
+        self.wait_for(thread, indices, ms.map(Duration::from_millis))
+    }
+
+    fn wait_and_take(
+        &self,
+        thread: u32,
+        indices: &[u32],
+        time: Option<Duration>,
+        listed: &mut bool,
+    ) -> Option<u32> {
+        let end = time.map(|time| Instant::now() + time);
         loop {
             if let Some(&i) = indices.iter().find(|&&i| self.take(i, thread)) {
                 return Some(i);
@@ -78,6 +114,7 @@ impl World {
             let how = if let [i] = *indices {
                 self.shared.wait_single(thread, i, self.object(i), left)
             } else {
+                *listed = true;
                 let list = indices.iter().map(|&i| (i, self.object(i)));
                 self.shared.wait_several(thread, list, left)
             };
@@ -196,6 +233,190 @@ fn a_pool_does_all_its_work_and_then_stops() {
         assert_eq!(did.load(SeqCst), (0..5_000).map(|r| r % 7 + 1).sum::<u32>());
         assert!(w.nobody_listed());
     });
+}
+
+/// Runs what each thread does in a round, then has all of them start the next
+/// together. `lead` goes first and gets the number of the round.
+fn rounds(n: u32, lead: impl Fn(u32) + Sync, others: &[&(dyn Fn() + Sync)]) {
+    let start = Barrier::new(others.len() + 1);
+    std::thread::scope(|s| {
+        for other in others {
+            let start = &start;
+            s.spawn(move || {
+                for _ in 0..n {
+                    start.wait();
+                    other();
+                }
+            });
+        }
+        for round in 0..n {
+            start.wait();
+            lead(round);
+        }
+    });
+}
+
+fn linger(us: u32) {
+    let end = Instant::now() + Duration::from_micros(us.into());
+    while Instant::now() < end {
+        std::hint::spin_loop();
+    }
+}
+
+/// The one woken for an object may find something it likes better, and then
+/// sleep on that for good.
+#[test]
+fn a_wake_up_that_is_not_used_is_passed_on() {
+    within(100, || {
+        let w = world(&[
+            (SEMAPHORE, 0),
+            (SEMAPHORE, 0),
+            (AUTO_EVENT, 0),
+            (AUTO_EVENT, 0),
+        ]);
+        let picky = || {
+            if w.wait(4, &[2, 1], None) == Some(1) {
+                w.release(1, 1);
+                assert_eq!(w.wait(4, &[2, 4], None), Some(2));
+            }
+            assert_eq!(w.wait(4, &[3, 4], None), Some(3));
+        };
+        let other = || {
+            assert_eq!(w.wait(8, &[1, 4], None), Some(1));
+            w.set(3);
+        };
+        let lead = |round: u32| {
+            linger(round % 100);
+            w.release(1, 1);
+            w.release(2, 1);
+        };
+        rounds(20_000, lead, &[&picky, &other]);
+        assert!(w.nobody_listed());
+    });
+}
+
+/// The one woken may run out of time in the same moment.
+#[test]
+fn a_wake_up_for_a_thread_that_gives_up_reaches_the_next() {
+    within(100, || {
+        let w = world(&[(SEMAPHORE, 0), (AUTO_EVENT, 0)]);
+        let hasty = || {
+            let time = Duration::from_micros(80);
+            if w.wait_for(4, &[1, 2], Some(time)).is_some() {
+                w.release(1, 1);
+            }
+        };
+        let patient = || assert_eq!(w.wait(8, &[1, 2], None), Some(1));
+        let lead = |round: u32| {
+            linger(100 + round % 100);
+            w.release(1, 1);
+        };
+        rounds(10_000, lead, &[&hasty, &patient]);
+        assert!(w.nobody_listed());
+    });
+}
+
+/// Several jobs at once wake several threads, not one after the other.
+#[test]
+fn jobs_released_together_are_done_together() {
+    within(60, || {
+        let w = world(&[(SEMAPHORE, 0), (AUTO_EVENT, 0)]);
+        let met = Barrier::new(4);
+        std::thread::scope(|s| {
+            for t in 1..=4 {
+                let met = &met;
+                s.spawn(move || {
+                    for _ in 0..2_000 {
+                        w.wait(4 * t, &[1, 2], None);
+                        met.wait();
+                    }
+                });
+            }
+            for _ in 0..2_000 {
+                w.release(1, 4);
+                while w.object(1).state.load(SeqCst) != 0 {
+                    std::thread::yield_now();
+                }
+            }
+        });
+        assert!(w.nobody_listed());
+    });
+}
+
+/// A name in the list whose thread was killed does not use up a wake-up.
+#[test]
+fn the_dead_are_not_woken() {
+    within(10, || {
+        let w = world(&[(AUTO_EVENT, 0), (AUTO_EVENT, 0)]);
+        w.shared.word(4).store(ASLEEP, SeqCst);
+        assert!(w.shared.enlist(1, 4));
+        std::thread::scope(|s| {
+            s.spawn(|| w.wait(8, &[1, 2], None));
+            std::thread::sleep(Duration::from_millis(20));
+            w.set(1);
+        });
+    });
+}
+
+/// One auto-reset event per thread, all set by one that never repeats itself.
+#[test]
+fn an_event_set_once_is_enough() {
+    within(60, || {
+        let w = world(&[(AUTO_EVENT, 0), (AUTO_EVENT, 0), (SEMAPHORE, 0)]);
+        const ROUNDS: u32 = 10_000;
+        std::thread::scope(|s| {
+            for t in 1..=4u32 {
+                s.spawn(move || {
+                    for _ in 0..ROUNDS / 2 {
+                        let order = if t % 2 == 0 { [1, 2] } else { [2, 1] };
+                        w.wait(4 * t, &order, None).unwrap();
+                        w.release(3, 1);
+                    }
+                });
+            }
+            for _ in 0..ROUNDS {
+                w.set(1);
+                w.set(2);
+                w.wait(400, &[3], None);
+                w.wait(400, &[3], None);
+            }
+        });
+        assert!(w.nobody_listed());
+    });
+}
+
+#[test]
+fn one_job_wakes_one_thread_and_each_gets_a_turn() {
+    let w = world(&[(SEMAPHORE, 0), (AUTO_EVENT, 0), (SEMAPHORE, 0)]);
+    let woken = AtomicU32::new(0);
+    let took = [const { AtomicU32::new(0) }; 4];
+    std::thread::scope(|s| {
+        for (t, took) in took.iter().enumerate() {
+            let woken = &woken;
+            s.spawn(move || {
+                let thread = 4 * (t as u32 + 1);
+                let list = [(1, w.object(1)), (2, w.object(2))];
+                while took.load(SeqCst) < 5 {
+                    if w.take(1, thread) {
+                        took.fetch_add(1, SeqCst);
+                        w.release(3, 1);
+                    } else {
+                        w.shared.wait_several(thread, list.into_iter(), None);
+                        woken.fetch_add(1, SeqCst);
+                    }
+                }
+            });
+        }
+        for _ in 0..20 {
+            // Time for everyone to fall asleep.
+            std::thread::sleep(Duration::from_millis(20));
+            w.release(1, 1);
+            w.wait(400, &[3], None);
+        }
+    });
+    // A busy machine can leave someone awake for longer, hence the room.
+    assert!(woken.load(SeqCst) <= 30, "{woken:?} for 20 jobs");
+    assert!(w.nobody_listed());
 }
 
 #[test]
