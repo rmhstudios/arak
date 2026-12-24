@@ -3,7 +3,8 @@ name: Engine
 # Builds Arak's own engine from source. The Windows half needs no Mac.
 on:
   pull_request:
-    paths: [engine/**, .github/workflows/engine.yml]
+    # delay.yml has the last one, and an engine it need not build.
+    paths: [engine/**, .github/workflows/engine.yml, '!engine/checks/delay.*']
   workflow_dispatch:
 
 concurrency:

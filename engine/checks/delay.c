@@ -2,7 +2,9 @@
  * the way a game does it: read the input, draw, show, always at the pace of
  * the screen. `hand.swift delay` measures how long a key takes to show.
  *
- * delay.exe gl|d3d11|d3d11-1 [SECONDS]    -1: with one frame in advance */
+ * delay.exe gl|d3d11|d3d11-1 [SECONDS [FILE]]
+ *
+ * -1: with one frame in advance. FILE appears once the window does. */
 #define COBJMACROS
 #define INITGUID
 #include <windows.h>
@@ -72,7 +74,7 @@ int main(int argc, char **argv)
     HRESULT hr;
     HDC dc;
 
-    if (!gl && strncmp(with, "d3d11", 5)) return printf("delay.exe gl|d3d11|d3d11-1 [SECONDS]\n"), 2;
+    if (!gl && strncmp(with, "d3d11", 5)) return printf("delay.exe gl|d3d11|d3d11-1 [SECONDS [FILE]]\n"), 2;
     SetProcessDPIAware();
     class.hInstance = GetModuleHandleA(NULL);
     class.hCursor = LoadCursorA(NULL, (const char *)IDC_ARROW);
@@ -119,8 +121,11 @@ int main(int argc, char **argv)
         hr = ID3D11Device_CreateRenderTargetView(device, (ID3D11Resource *)back, NULL, &target);
         if (FAILED(hr)) return fail("CreateRenderTargetView", hr);
     }
-    printf("ready\n");
-    fflush(stdout);
+    if (argc > 3)
+    {
+        FILE *ready = fopen(argv[3], "w");
+        if (ready) fclose(ready);
+    }
 
     start = GetTickCount();
     while (!closed && GetTickCount() - start < length)
