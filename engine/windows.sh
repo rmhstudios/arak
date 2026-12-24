@@ -21,6 +21,13 @@ tar -xJf "$(fetch mono)" -C "$share/mono"
 tar -xJf "$(fetch gecko-x86)" -C "$share/gecko"
 tar -xJf "$(fetch gecko-x86_64)" -C "$share/gecko"
 
+# The part of DXMT that we change. `out/dxmt` goes over its release.
+mkdir -p "$WORK/dxmt" "$WORK/dxmt-release"
+tar -xzf "$(fetch dxmt-source)" -C "$WORK/dxmt" --strip-components 1
+tar -xzf "$(fetch dxmt)" -C "$WORK/dxmt-release" --strip-components 1
+for p in "$engine"/patches/dxmt/*.patch; do patch -s -p1 -d "$WORK/dxmt" < "$p"; done
+WINEBUILD=$PWD/tools/winebuild/winebuild "$engine/dxmt.sh" "$WORK/dxmt" "$WORK/dxmt-release" "$WORK/out/dxmt"
+
 # To check the engine with, not part of it: Wine's own tests of how threads
 # wait, a benchmark, and what our patches fix.
 tests=$WORK/tests
@@ -36,3 +43,5 @@ cp "$WORK/bench/x86_64-pc-windows-gnu/release/arak-bench.exe" "$tests/"
 for arch in i686 x86_64; do
   $arch-w64-mingw32-gcc -O2 -Wall "$engine/checks/late-io.c" -o "$tests/late-io-$arch.exe" -lws2_32
 done
+x86_64-w64-mingw32-gcc -O2 -Wall "$engine/checks/delay.c" -o "$tests/delay.exe" \
+  -ld3d11 -ldxgi -lopengl32 -lgdi32

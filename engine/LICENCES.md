@@ -8,7 +8,7 @@ changes in `patches`, both in the folder `engine` of
 | Part | Licence |
 |---|---|
 | Wine, and the changes to it | LGPL-2.1-or-later |
-| DXMT | LGPL-2.1-or-later |
+| DXMT 0.80, and the changes to it | MIT |
 | DXVK | Zlib |
 | MoltenVK | Apache-2.0 |
 | FreeType | FreeType License |

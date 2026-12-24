@@ -1,0 +1,267 @@
+winemac: a shorter way from input to screen.
+
+Three things held it up, each for up to one or two refreshes of the screen:
+
+- AppKit delivers one mouse movement per refresh unless told otherwise.
+- A Metal layer has three images. With a game that is faster than the screen,
+  two finished frames wait in line behind the one that shows. Two images are
+  enough for one to wait.
+- OpenGL with a swap interval queues frames as well, and nothing sets how many.
+  Now a frame goes to the screen when it is done, and then the game waits for
+  the refresh by itself. The next frame starts with fresh input. If a screen
+  does not report its refreshes, the interval is back in force.
+
+The loader also says that it runs games, which is what macOS goes by for Game
+Mode. ARAK_LOW_LATENCY=0 turns the three off. engine/checks/delay.c measures.
+
+Written for Arak. LGPL-2.1-or-later, like Wine.
+
+--- a/dlls/winemac.drv/cocoa_app.m	2026-12-24 20:06:48.641439980 +0000
++++ b/dlls/winemac.drv/cocoa_app.m	2026-12-24 20:07:15.947802125 +0000
+@@ -327,12 +327,18 @@
+ 
+             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+ 
++            /* AppKit holds movements back to deliver one per refresh of the screen. */
++            if (low_latency & LOW_LATENCY_MOUSE)
++                [NSEvent setMouseCoalescingEnabled:NO];
++
+             if (activateIfTransformed)
+                 [self tryToActivateIgnoringOtherApps:YES];
+ 
+             if (!enable_app_nap)
+             {
+-                [[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
++                NSActivityOptions options = NSActivityUserInitiatedAllowingIdleSystemSleep;
++                if (low_latency) options |= NSActivityLatencyCritical;
++                [[[NSProcessInfo processInfo] beginActivityWithOptions:options
+                                                                 reason:@"Running Windows program"] retain]; // intentional leak
+             }
+ 
+--- a/dlls/winemac.drv/cocoa_opengl.m	2026-12-24 20:06:48.671559044 +0000
++++ b/dlls/winemac.drv/cocoa_opengl.m	2026-12-24 20:07:15.948543952 +0000
+@@ -20,6 +20,9 @@
+ 
+ #define GL_SILENCE_DEPRECATION
+ #include <OpenGL/gl.h>
++#include <CoreVideo/CoreVideo.h>
++#include <pthread.h>
++#include <time.h>
+ #import "cocoa_opengl.h"
+ 
+ #include "macdrv_cocoa.h"
+@@ -344,3 +347,91 @@
+     [context flushBuffer];
+ }
+ }
++
++
++/* The refreshes of each screen, counted. Kept until the process ends. */
++struct refresh
++{
++    CGDirectDisplayID display;
++    CVDisplayLinkRef link;
++    uint64_t count;
++};
++static struct refresh refreshes[8];
++static pthread_mutex_t refresh_lock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t refresh_cond = PTHREAD_COND_INITIALIZER;
++
++static CVReturn count_refresh(CVDisplayLinkRef link, const CVTimeStamp *now, const CVTimeStamp *output,
++                              CVOptionFlags flags_in, CVOptionFlags *flags_out, void *arg)
++{
++    struct refresh *refresh = arg;
++
++    pthread_mutex_lock(&refresh_lock);
++    refresh->count++;
++    pthread_cond_broadcast(&refresh_cond);
++    pthread_mutex_unlock(&refresh_lock);
++    return kCVReturnSuccess;
++}
++
++static struct refresh *refresh_for_display(CGDirectDisplayID display)
++{
++    static pthread_mutex_t create_lock = PTHREAD_MUTEX_INITIALIZER;
++    struct refresh *ret = NULL;
++    int i;
++
++    pthread_mutex_lock(&create_lock);
++    for (i = 0; i < sizeof(refreshes) / sizeof(refreshes[0]); i++)
++    {
++        if (!refreshes[i].link)
++        {
++            CVDisplayLinkRef link;
++            if (CVDisplayLinkCreateWithCGDisplay(display, &link)) break;
++            refreshes[i].display = display;
++            refreshes[i].link = link;
++            CVDisplayLinkSetOutputCallback(link, count_refresh, &refreshes[i]);
++            CVDisplayLinkStart(link);
++        }
++        if (refreshes[i].display == display)
++        {
++            ret = &refreshes[i];
++            break;
++        }
++    }
++    pthread_mutex_unlock(&create_lock);
++    return ret;
++}
++
++/***********************************************************************
++ *              macdrv_wait_for_refresh
++ *
++ * Waits until the screen at a point has refreshed interval times since the
++ * last call. Returns right away for a frame that took longer than that, and
++ * false if the screen does not say when it refreshes.
++ */
++bool macdrv_wait_for_refresh(CGPoint point, int interval, uint64_t *seen)
++{
++    CGDirectDisplayID display;
++    struct refresh *refresh;
++    struct timespec until;
++    uint32_t count = 0;
++    int err = 0;
++
++    if (CGGetDisplaysWithPoint(point, 1, &display, &count) || !count) display = CGMainDisplayID();
++    if (!(refresh = refresh_for_display(display))) return false;
++
++    clock_gettime(CLOCK_REALTIME, &until);
++    until.tv_nsec += 250000000;
++    if (until.tv_nsec >= 1000000000)
++    {
++        until.tv_sec++;
++        until.tv_nsec -= 1000000000;
++    }
++
++    pthread_mutex_lock(&refresh_lock);
++    /* On another screen now. */
++    if (*seen > refresh->count) *seen = refresh->count;
++    while (!err && refresh->count < *seen + interval)
++        err = pthread_cond_timedwait(&refresh_cond, &refresh_lock, &until);
++    *seen = refresh->count;
++    pthread_mutex_unlock(&refresh_lock);
++    return !err;
++}
+--- a/dlls/winemac.drv/cocoa_window.m	2026-12-24 20:06:48.657602652 +0000
++++ b/dlls/winemac.drv/cocoa_window.m	2026-12-24 20:07:15.948345837 +0000
+@@ -1138,6 +1138,9 @@
+         layer.magnificationFilter = kCAFilterNearest;
+         layer.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+         layer.contentsScale = retina_on ? 2.0 : 1.0;
++        /* Three by default: one on the screen and two that wait. */
++        if (low_latency & LOW_LATENCY_LAYER)
++            layer.maximumDrawableCount = 2;
+         return layer;
+     }
+ 
+--- a/dlls/winemac.drv/macdrv_cocoa.h	2026-12-24 20:06:48.700704523 +0000
++++ b/dlls/winemac.drv/macdrv_cocoa.h	2026-12-24 20:07:15.946718006 +0000
+@@ -148,6 +148,15 @@
+ extern bool retina_on;       /* Whether Retina mode is currently active (enabled and display is in default mode). */
+ extern bool enable_app_nap;
+ 
++/* What to do for a shorter way from input to screen. ARAK_LOW_LATENCY has the sum, 0 for none. */
++enum
++{
++    LOW_LATENCY_MOUSE   = 1,  /* every movement, not one per refresh */
++    LOW_LATENCY_LAYER   = 2,  /* Metal: at most one finished frame waits for the screen */
++    LOW_LATENCY_OPENGL  = 4,  /* OpenGL: no finished frame waits for another one */
++};
++extern int low_latency;
++
+ static inline CGRect cgrect_mac_from_win(CGRect rect)
+ {
+     if (retina_on)
+@@ -606,6 +615,7 @@
+ extern void macdrv_make_context_current(macdrv_opengl_context c, macdrv_view v, CGRect r);
+ extern void macdrv_update_opengl_context(macdrv_opengl_context c);
+ extern void macdrv_flush_opengl_context(macdrv_opengl_context c);
++extern bool macdrv_wait_for_refresh(CGPoint point, int interval, uint64_t *seen);
+ 
+ 
+ /* systray / status item */
+--- a/dlls/winemac.drv/macdrv_main.c	2026-12-24 20:06:48.712499123 +0000
++++ b/dlls/winemac.drv/macdrv_main.c	2026-12-24 20:07:15.946890078 +0000
+@@ -60,6 +60,7 @@
+ int gl_surface_mode = GL_SURFACE_IN_FRONT_OPAQUE;
+ bool retina_enabled = false;
+ bool enable_app_nap = false;
++int low_latency = LOW_LATENCY_MOUSE | LOW_LATENCY_LAYER | LOW_LATENCY_OPENGL;
+ 
+ UINT64 app_icon_callback = 0;
+ UINT64 app_quit_request_callback = 0;
+@@ -389,6 +390,9 @@
+     if (!get_config_key(hkey, appkey, "EnableAppNap", buffer, sizeof(buffer)))
+         enable_app_nap = IS_OPTION_TRUE(buffer[0]);
+ 
++    if (getenv("ARAK_LOW_LATENCY"))
++        low_latency = atoi(getenv("ARAK_LOW_LATENCY"));
++
+     /* Don't use appkey.  The DPI and monitor sizes should be consistent for all
+        processes in the prefix. */
+     if (!get_config_key(hkey, NULL, "RetinaMode", buffer, sizeof(buffer)))
+--- a/dlls/winemac.drv/opengl.c	2026-12-24 20:06:48.686017520 +0000
++++ b/dlls/winemac.drv/opengl.c	2026-12-24 20:07:15.948893770 +0000
+@@ -71,6 +71,9 @@
+     macdrv_view             read_view;
+     CGLPBufferObj           read_pbuffer;
+     int                     swap_interval;
++    int                     refresh_interval;
++    uint64_t                refresh_seen;
++    BOOL                    no_refresh;
+ };
+ 
+ struct gl_drawable
+@@ -1536,6 +1539,16 @@
+     if (!allow_vsync || !context->draw_hwnd) interval = 0;
+ 
+     if (interval < 0) interval = -interval;
++
++    /* With an interval, macOS queues finished frames, and each one shows an input that is a
++     * refresh older. macdrv_surface_swap() keeps the pace instead. */
++    context->refresh_interval = 0;
++    if (interval && (low_latency & LOW_LATENCY_OPENGL) && !context->no_refresh &&
++        pixel_formats[context->format - 1].double_buffer)
++    {
++        context->refresh_interval = interval;
++        interval = 0;
++    }
+     if (context->swap_interval == interval) return TRUE;
+ 
+     /* In theory, for single-buffered contexts, there's no such thing as a swap
+@@ -2871,6 +2884,20 @@
+           (context ? context->cglcontext : NULL));
+ 
+     macdrv_flush_opengl_context(context->context);
++    if (context->refresh_interval)
++    {
++        RECT rect = {0};
++        CGPoint point;
++
++        NtUserGetWindowRect(context->draw_hwnd, &rect, NtUserGetWinMonitorDpi(context->draw_hwnd, MDT_RAW_DPI));
++        point = cgpoint_mac_from_win(CGPointMake((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
++        if (!macdrv_wait_for_refresh(point, context->refresh_interval, &context->refresh_seen))
++        {
++            int interval = context->refresh_interval;
++            context->no_refresh = TRUE;
++            set_swap_interval(context, interval);
++        }
++    }
+     return TRUE;
+ }
+ 
+--- a/loader/wine_info.plist.in	2026-12-24 20:06:48.724435944 +0000
++++ b/loader/wine_info.plist.in	2026-12-24 20:07:15.949014651 +0000
+@@ -24,6 +24,12 @@
+     <string>@PACKAGE_VERSION@</string>
+     <key>NSPrincipalClass</key>
+     <string>WineApplication</string>
++    <key>LSApplicationCategoryType</key>
++    <string>public.app-category.games</string>
++    <key>GCSupportsGameMode</key>
++    <true/>
++    <key>LSSupportsGameMode</key>
++    <true/>
+     <key>LSUIElement</key>
+     <string>1</string>
+ </dict>

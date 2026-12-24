@@ -51,7 +51,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y --no-install-recommends \
-            bison ccache flex gettext libfreetype-dev gcc-mingw-w64-i686-win32 gcc-mingw-w64-x86-64-win32
+            bison ccache flex gettext libfreetype-dev gcc-mingw-w64-i686-win32 gcc-mingw-w64-x86-64-win32 \
+            g++-mingw-w64-i686-posix g++-mingw-w64-x86-64-posix
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cache/ccache
@@ -60,7 +61,7 @@ jobs:
       - run: engine/sync/wine/check.sh
       - run: rustup target add x86_64-pc-windows-gnu
       - run: PATH=/usr/lib/ccache:$PATH engine/windows.sh
-      - run: tar -cf windows.tar -C "$WORK/out" engine
+      - run: tar -cf windows.tar -C "$WORK/out" engine dxmt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-windows
@@ -258,6 +259,14 @@ jobs:
               arak run --bottle $bottle "$PWD/tests/arak-bench.exe" | tee -a "bench.$bottle.txt"
             done
           done
+      # From a key press to the change on the screen.
+      - name: How long input takes to show
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        run: |
+          swiftc -O engine/checks/delay.swift -o delay
+          PARTS=0 bash engine/checks/delay.sh "$PWD/delay" "$PWD/tests/delay.exe" Main other | tee delay.txt
+          grep -q 'median' delay.txt
       # Several times over: some of them measure time, and this Mac is shared.
       - name: Wine's own tests of waiting
         if: ${{ !cancelled() }}

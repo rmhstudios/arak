@@ -1,0 +1,60 @@
+d3d11: one frame in advance.
+
+A game may be three frames ahead of the screen, as on Windows. With vertical
+sync it always is, so a key press shows that much later. Now it waits for the
+frame before the last. ARAK_LOW_LATENCY=0 brings the three back.
+
+Written for Arak. MIT, like DXMT 0.80.
+
+--- a/src/dxmt/dxmt_command_queue.cpp
++++ b/src/dxmt/dxmt_command_queue.cpp
+@@ -42,6 +42,11 @@ CommandQueue::CommandQueue(WMT::Device device) :
+   };
+   event = device.newSharedEvent();
+ 
++  // Every frame in advance shows an input that is a frame older. 8 in the sum, see winemac.
++  std::string low_latency = env::getEnvVar("ARAK_LOW_LATENCY");
++  if (low_latency.empty() || (atoi(low_latency.c_str()) & 8))
++    latency_cap_ = 1;
++
+   std::string env = env::getEnvVar("DXMT_CAPTURE_FRAME");
+ 
+   if (!env.empty()) {
+--- a/src/dxmt/dxmt_command_queue.hpp
++++ b/src/dxmt/dxmt_command_queue.hpp
+@@ -150,7 +150,9 @@ private:
+   std::array<CommandChunk, kCommandChunkCount> chunks;
+   uint64_t encoder_seq = 1;
+   uint64_t frame_count = 0;
++  /* What the game asked for, 3 by default like on Windows, and the most it gets. */
+   uint32_t max_latency_ = 3;
++  uint32_t latency_cap_ = ~0u;
+ 
+   dxmt::thread encodeThread;
+   dxmt::thread finishThread;
+@@ -242,18 +244,21 @@ public:
+     frame_count++;
+     statistics.at(frame_count).reset();
+     // After present N-th frame (N starts from 1), wait for (N - max_latency)-th frame to finish rendering 
+-    if (likely(frame_count > max_latency_)) {
++    const uint32_t max_latency = FrameLatency();
++    if (likely(frame_count > max_latency)) {
+       auto t0 = clock::now();
+-      frame_latency_fence_.wait(frame_count - max_latency_);
++      frame_latency_fence_.wait(frame_count - max_latency);
+       auto t1 = clock::now();
+       statistics.at(frame_count).present_latency_interval += (t1 - t0);
+     }
+-    statistics.at(frame_count).latency = max_latency_;
++    statistics.at(frame_count).latency = max_latency;
+   }
+ 
+   uint32_t GetMaxLatency() { return max_latency_; }
+ 
+-  void SetMaxLatency(uint32_t value) { max_latency_ = value; };
++  uint32_t FrameLatency() { return std::min(max_latency_, latency_cap_); }
++
++  void SetMaxLatency(uint32_t value) { max_latency_ = value ? value : 3; };
+ 
+   void
+   WaitCPUFence(uint64_t seq) {

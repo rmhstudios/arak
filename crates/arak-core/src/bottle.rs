@@ -324,7 +324,8 @@ impl Bottle {
 
     /// Writes `dxvk.conf`, which the environment points DXVK at.
     pub fn write_dxvk_config(&self) -> anyhow::Result<()> {
-        let mut text = String::new();
+        // Every frame drawn in advance shows an input that is a frame older.
+        let mut text = "dxgi.maxFrameLatency = 1\nd3d9.maxFrameLatency = 1\n".to_owned();
         for (program, options) in &self.config.dxvk_config {
             text.push_str(&format!("[{program}]\n"));
             for (key, value) in options {

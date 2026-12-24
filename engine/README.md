@@ -9,7 +9,8 @@ runs under Rosetta, so nobody needs an Apple developer account.
 | FreeType, GnuTLS | Their projects' releases |
 | SDL | libsdl.org |
 | GStreamer | Its official macOS packages, cut down to what games' videos need |
-| MoltenVK, DXMT, DXVK | Their projects' releases |
+| MoltenVK, DXVK | Their projects' releases |
+| DXMT | Its release, except `d3d11.dll`: from source, with [`patches/dxmt`](patches/dxmt) |
 | Wine Mono, Wine Gecko | WineHQ's releases |
 
 [`inputs.json`](inputs.json) pins every download by checksum.
@@ -39,4 +40,5 @@ Copy `x64-arak-VERSION.json` from the workflow's `engine-…` artifact to
 `main`, `publish.sh` puts out the very archives that run built, then the app.
 
 [`sync`](sync) is the part written in Rust: how threads wait for each other.
-[`bench`](bench) is the Windows program that times it.
+[`bench`](bench) is the Windows program that times it. [`checks/delay.sh`](checks/delay.sh)
+measures how long a key press takes to change the screen.
