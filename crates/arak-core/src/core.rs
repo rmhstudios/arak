@@ -139,6 +139,32 @@ impl Core {
         });
     }
 
+    /// Downloads a renderer the engine offers but does not have yet.
+    async fn add_renderer(
+        &self,
+        engine: &Engine,
+        renderer: Renderer,
+        task: &Task,
+    ) -> anyhow::Result<()> {
+        engine::add_renderer(&self.paths, &self.http, engine, renderer.id(), task)
+            .await
+            .with_context(|| format!("adding {}", renderer.label()))
+    }
+
+    /// Bytes D3DMetal still takes to download for the engine in use.
+    pub fn d3dmetal_to_download(&self) -> Option<u64> {
+        let engine = self.default_engine()?;
+        engine.offers(Renderer::D3dmetal.id()).map(|c| c.size)
+    }
+
+    /// Adds D3DMetal to the engine in use, once its licence is accepted.
+    pub async fn add_d3dmetal(&self, task: &Task) -> anyhow::Result<()> {
+        match self.default_engine() {
+            Some(engine) => self.add_renderer(&engine, Renderer::D3dmetal, task).await,
+            None => Ok(()),
+        }
+    }
+
     /// The engine new bottles get: the chosen one, else the recommended.
     pub fn default_engine(&self) -> Option<Engine> {
         self.default_engine_of(&self.engines())
@@ -702,7 +728,7 @@ impl Core {
         // Someone's explicit choice either works or says why not.
         if let Some(renderer) = own.or(runner.bottle.config.renderer) {
             match renderer.availability(engine, macos) {
-                Availability::Available => return Ok(renderer),
+                Availability::Available | Availability::NeedsDownload => return Ok(renderer),
                 Availability::NeedsLicence => bail!(Blocker::AppleLicence),
                 _ => tracing::warn!("{}", renderer.problem(engine, macos).unwrap_or_default()),
             }
@@ -722,7 +748,7 @@ impl Core {
             None => return Ok(Renderer::fallback(engine, macos)),
         };
         match wanted.availability(engine, macos) {
-            Availability::Available => Ok(wanted),
+            Availability::Available | Availability::NeedsDownload => Ok(wanted),
             // Without it a DirectX 12 game cannot draw at all, so ask.
             Availability::NeedsLicence => bail!(Blocker::AppleLicence),
             _ => Ok(Renderer::fallback(engine, macos)),
@@ -772,6 +798,7 @@ impl Core {
             let (this, game, runner, program) = (self, game, &runner, program.as_deref());
             this.choose_renderer(game, runner, program)?
         };
+        self.add_renderer(&runner.engine, renderer, task).await?;
 
         // Known fixes, once.
         if let Some(recipe) = recipe::find(&game.report.id).filter(|r| !r.opt_in)
@@ -1112,6 +1139,7 @@ impl Core {
         if let Some(problem) = renderer.problem(&runner.engine, macos) {
             bail!(problem);
         }
+        self.add_renderer(&runner.engine, renderer, task).await?;
         runner.sync_registry(renderer, task).await?;
         let file = PathBuf::from(command.first().context("nothing to run")?);
         let launch = Launch {

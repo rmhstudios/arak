@@ -261,7 +261,15 @@ impl Backend {
         self.reload();
         if let Some(key) = waiting.filter(|k| !k.is_empty()) {
             self.play(&key);
+        } else if self.core.d3dmetal_to_download().is_some() {
+            self.add_d3dmetal();
         }
+    }
+
+    pub fn add_d3dmetal(&self) {
+        self.run("D3DMetal", "d3dmetal", |b, task| async move {
+            b.core.add_d3dmetal(&task).await
+        });
     }
 
     // Games
