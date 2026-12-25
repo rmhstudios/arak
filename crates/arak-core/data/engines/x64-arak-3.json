@@ -1,6 +1,6 @@
 {
-  "id": "x64-arak-2",
-  "displayName": "Arak 2 (Wine 11.0)",
+  "id": "x64-arak-3",
+  "displayName": "Arak 3 (Wine 11.0)",
   "arch": "x86_64",
   "minMacOS": "14.0",
   "requires": [
@@ -27,9 +27,9 @@
   "components": {
     "wine": {
       "kind": "engine",
-      "url": "https://github.com/rmhstudios/arak/releases/download/engine-2/arak-engine-2.tar.xz",
-      "sha256": "0f65b7ef836ee165ea8ae0e5360c94f783fa7240cfa22721c6f0ff8f3133a260",
-      "size": 185825852,
+      "url": "https://github.com/rmhstudios/arak/releases/download/engine-3/arak-engine-3.tar.xz",
+      "sha256": "352a8582c8be844e018fa2e9c1b8fc598427f29cc0a1ced2cc171d1ede35a7c7",
+      "size": 185834540,
       "license": "LGPL-2.1-or-later",
       "extract": {
         "into": "engine",
@@ -38,9 +38,9 @@
     },
     "frameworks": {
       "kind": "frameworks",
-      "url": "https://github.com/rmhstudios/arak/releases/download/engine-2/arak-frameworks-2.tar.xz",
-      "sha256": "a2c82079e05dc406027b90961f38756d8120ea9d62e51b2d89060d39e470bb15",
-      "size": 17757712,
+      "url": "https://github.com/rmhstudios/arak/releases/download/engine-3/arak-frameworks-3.tar.xz",
+      "sha256": "d6f4bc5b83cc6a2ee4b2f031fdc5ca54a79cd0ec310fb27f762adcdb30beba3e",
+      "size": 17767760,
       "license": "LGPL-2.1-or-later and others",
       "extract": {
         "into": "frameworks",
@@ -49,13 +49,24 @@
     },
     "renderers": {
       "kind": "renderer",
-      "url": "https://github.com/rmhstudios/arak/releases/download/engine-2/arak-renderers-2.tar.xz",
-      "sha256": "3800f7801416c7c7284b8e74bc7d5cc6574b77d7a54bb0ce55de383d764488b3",
-      "size": 13662748,
+      "url": "https://github.com/rmhstudios/arak/releases/download/engine-3/arak-renderers-3.tar.xz",
+      "sha256": "6c617a147810cee465ea3c188ebe7245a2b05ef9026b4ae1290c4c71d83b2f6a",
+      "size": 13663040,
       "license": "LGPL-2.1-or-later, Zlib",
       "extract": {
         "into": "renderers",
         "subpath": "renderers"
+      }
+    },
+    "bridge": {
+      "kind": "bridge",
+      "url": "https://github.com/rmhstudios/arak/releases/download/engine-3/arak-bridge-3.tar.xz",
+      "sha256": "527dedb1c91718d9aae7baa78e95d7b2ad570cda13f6b42125eb78c09bc483b7",
+      "size": 755296,
+      "license": "Steamworks SDK, LGPL-2.1-or-later",
+      "extract": {
+        "into": "engine",
+        "subpath": "bridge"
       }
     },
     "d3dmetal": {
