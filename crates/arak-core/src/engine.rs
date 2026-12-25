@@ -22,7 +22,7 @@ const BUNDLED: [&str; 5] = [
     include_str!("../data/engines/x64-crossover26.3-r34.json"),
     include_str!("../data/engines/x64-crossover26.3-r35.json"),
     // Ours, see engine/. Not first until it has run more games.
-    include_str!("../data/engines/x64-arak-2.json"),
+    include_str!("../data/engines/x64-arak-3.json"),
     include_str!("../data/engines/x64-sikarugir10.0_6-r31.json"),
     include_str!("../data/engines/x64-sikarugir10.0_6-r30.json"),
 ];
@@ -658,7 +658,7 @@ pub(crate) mod tests {
         assert_eq!(ids((27, 0)).len(), 5);
         // Ours can be chosen on every Mac, and is not chosen for anyone yet.
         for macos in [(14, 0), (26, 5), (27, 0)] {
-            assert!(ids(macos)[1..].contains(&"x64-arak-2".to_owned()));
+            assert!(ids(macos)[1..].contains(&"x64-arak-3".to_owned()));
         }
         for m in Manifest::catalogue((27, 0)) {
             assert!(m.needs_rosetta() && m.download_size() > 200_000_000);

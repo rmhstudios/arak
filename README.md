@@ -55,6 +55,10 @@ starts.
   downloads. Once in the Windows version of Steam, which opens by itself the
   first time you play, because games need it for online play and copy
   protection. Tick “Remember me” there.
+- **Steam for Mac can take its place.** With Arak's own engine (see below),
+  switch it on under **Stores**. Games then use the Steam already on
+  your Mac, which opens hidden and closes with the game. Sign in to it once
+  yourself first.
 - **There are several engines.** Arak starts with a proven one. Its own, built
   from source with thread handling in Rust, is newer and answers faster: in a
   Direct3D 11 test at 60 Hz, a key press showed after 75 ms instead of 125.
