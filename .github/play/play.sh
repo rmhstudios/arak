@@ -2,7 +2,6 @@
 # Plays a game the way Arak does without and with the Windows Steam client.
 . "$(dirname "$0")/common.sh"
 
-running() { ps -axww -o command= | grep -v grep | grep -qi -- "$1"; }
 closing() { # Arak goes, the game stays, and Steam follows the game
   arak play "$key" > "$PRIVATE/closing.txt" 2>&1 & local app=$! last
   for _ in $(seq 60); do sleep 5; grep -q Playing "$PRIVATE/closing.txt" && break; done

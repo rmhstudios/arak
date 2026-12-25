@@ -64,6 +64,7 @@ lit() { # over a few seconds: games fade to black between scenes
   for _ in 1 2 3 4; do "$hand" lit && return; sleep 2; done
   return 1
 }
+running() { ps -axww -o command= | grep -v grep | grep -qi -- "$1"; }
 shows() { "$hand" windows 2> /dev/null | grep -qi -- "$1"; }
 configure() { # configure file python-statement about c
   python3 - "$ARAK_HOME/$1" "$2" <<'PY'

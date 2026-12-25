@@ -989,7 +989,14 @@ impl Core {
             label: game.title.clone(),
         };
         let steam_is_ours = match &mac_steam {
-            Some(steam) => steam.start().await?,
+            Some(steam) => {
+                // One that Arak left open is still its own to close.
+                let ours = steam.start().await? || self.opened_steam().exists();
+                if ours {
+                    std::fs::write(self.opened_steam(), "")?;
+                }
+                ours
+            }
             None => false,
         };
         let begun = Instant::now();
@@ -1057,7 +1064,7 @@ impl Core {
         }
         if steam_is_ours {
             task.set_phase("Closing Steam");
-            steam::mac::quit().await;
+            self.quit_mac_steam().await;
         }
         if let Some(seen) = seen {
             session.seconds = seen.elapsed().as_secs();
@@ -1284,8 +1291,22 @@ impl Core {
             .is_ok_and(|f| f.try_lock().is_err())
     }
 
-    /// Whether anything still runs in a bottle, Wine's own programs included.
+    /// There while the Mac's Steam runs because Arak opened it.
+    fn opened_steam(&self) -> PathBuf {
+        self.paths.home.join("opened-steam")
+    }
+
+    async fn quit_mac_steam(&self) {
+        steam::mac::quit().await;
+        let _ = std::fs::remove_file(self.opened_steam());
+    }
+
+    /// Whether anything still runs in a bottle, Wine's own programs included,
+    /// or the Mac's Steam because of one.
     pub fn has_leftovers(&self) -> bool {
+        if self.opened_steam().exists() {
+            return true;
+        }
         let bottles = Bottle::list(&self.paths);
         let mut all = bottles.iter().map(|b| Processes::scan(&b.prefix()));
         all.any(|p| p.is_running())
@@ -1324,6 +1345,9 @@ impl Core {
                 runner.stop().await?;
             }
             if !busy {
+                if self.opened_steam().exists() {
+                    self.quit_mac_steam().await;
+                }
                 return Ok(());
             }
             tokio::time::sleep(pause).await;

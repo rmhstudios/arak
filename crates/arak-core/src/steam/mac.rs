@@ -78,27 +78,65 @@ impl MacSteam {
     }
 }
 
-async fn is_running() -> bool {
-    tokio::process::Command::new("/usr/bin/pgrep")
+async fn process() -> Option<i32> {
+    let found = tokio::process::Command::new("/usr/bin/pgrep")
         .args(["-x", "steam_osx"])
         .output()
         .await
-        .is_ok_and(|o| o.status.success())
+        .ok()?;
+    String::from_utf8(found.stdout)
+        .ok()?
+        .lines()
+        .next()?
+        .parse()
+        .ok()
+}
+
+async fn is_running() -> bool {
+    process().await.is_some()
+}
+
+async fn ends_within(seconds: u64) -> bool {
+    for _ in 0..seconds * 2 {
+        if !is_running().await {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    false
 }
 
 /// Asks it to end, the way its own menu does, and waits.
 pub async fn quit() {
+    // The address would open one that has gone.
+    if !is_running().await {
+        return;
+    }
     let _ = tokio::process::Command::new("/usr/bin/open")
-        .args(["-g", "steam://ExitSteam"])
+        .args(["-g", "steam://exit"])
         .status()
         .await;
-    for _ in 0..40 {
-        if !is_running().await {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+    if ends_within(20).await {
+        return;
+    }
+    // It does not listen to that everywhere, such as when it wants a sign-in.
+    if let Some(process) = process().await {
+        ask_to_quit(process);
+        ends_within(20).await;
     }
 }
+
+/// What Quit in the Dock does.
+#[cfg(target_os = "macos")]
+fn ask_to_quit(process: i32) {
+    use objc2_app_kit::NSRunningApplication;
+    if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(process) {
+        app.terminate();
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ask_to_quit(_: i32) {}
 
 /// Puts the files games look for into a bottle. Those of a Windows client that
 /// is there stay: the engine leads their functions to the bridge as well.

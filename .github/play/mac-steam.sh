@@ -11,10 +11,28 @@ servers=https://client-update.fastly.steamstatic.com
 
 open_steam() { open -g -j -a /Applications/Steam.app --args -silent; }
 quit_steam() {
-  open -g steam://ExitSteam
+  open -g steam://exit
   for _ in $(seq 40); do pgrep -xq steam_osx || return 0; sleep 1; done
-  pkill -x steam_osx
+  pkill -9 -x steam_osx
   sleep 5
+  return 1
+}
+out_of_sight() { # no window of Steam's in the pictures' lists while the game was there
+  local seen
+  seen=$(grep -lwi helltaker "$PRIVATE"/*-mac-steam-*.screen.txt) || return 1
+  # shellcheck disable=SC2086
+  ! grep -qE $'\tSteam Helper\t.*\tSteam$' $seen
+}
+closing_mac() { # Arak goes, the game stays, and the Mac's Steam follows the game
+  arak play "$key" > "$PRIVATE/mac-closing.txt" 2>&1 & local app=$! last
+  for _ in $(seq 60); do sleep 5; grep -q Playing "$PRIVATE/mac-closing.txt" && break; done
+  kill -9 "$app"
+  arak finish > "$PRIVATE/mac-finish.txt" 2>&1 & last=$!
+  sleep 20
+  running helltaker.exe && pgrep -xq steam_osx && kill -0 "$last" || return 1
+  pkill -i -f helltaker.exe
+  for _ in $(seq 40); do sleep 3; kill -0 "$last" 2> /dev/null || break; done
+  ! pgrep -xq steam_osx && ! running wineserver
 }
 check() { # check name: asks Steam what a game's own library would
   (
@@ -55,14 +73,19 @@ result "sign in to Steam for Mac" $ok
 sleep 30
 look mac-login-done
 quit_steam
+result "Steam for Mac quits when asked" $?
 
 if [ $ok = 0 ]; then
   configure settings.json "c['macSteam'] = True"
   play mac-steam 24
   result "play it through the Mac's Steam" $?
+  out_of_sight
+  result "Steam stays out of sight" $?
   sleep 25
   ! pgrep -xq steam_osx
   result "the Mac's Steam closes with the game" $?
+  closing_mac
+  result "the Mac's Steam closes after Arak and the game" $?
 
   open_steam
   sleep 20
