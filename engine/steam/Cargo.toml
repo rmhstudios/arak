@@ -1,0 +1,24 @@
+[package]
+name = "arak-steam"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-2.1-or-later"
+description = "What Windows games find in the place of Steam when they use the Mac's"
+publish = false
+
+# Games look for a program of this name.
+[[bin]]
+name = "steam"
+path = "src/main.rs"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.release]
+panic = "abort"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+
+# Not part of the app.
+[workspace]

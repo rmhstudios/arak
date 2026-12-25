@@ -58,5 +58,9 @@
   "gstreamer-devel": {
     "url": "https://gstreamer.freedesktop.org/data/pkg/osx/1.28.10/gstreamer-1.0-devel-1.28.10-universal.pkg",
     "sha256": "1ba986f922cf2c939b4cf43492f683cb787c4aa8ef52b43b6239c6f6dc5c6a40"
+  },
+  "proton": {
+    "url": "https://codeload.github.com/ValveSoftware/Proton/tar.gz/0b957292366f2c9ddd1c55a843bc0e239c9ac592",
+    "sha256": "440052054344c0fd8696db316e62d33393476515515b3c02767170e6b7e8c79e"
   }
 }

@@ -31,6 +31,11 @@ wine_source() {
   for p in "$engine"/patches/*.patch; do
     patch -s -p1 -d "$WORK/wine" < "$p" || { echo "does not apply: $p"; exit 1; }
   done
+  # Valve's bridge from Windows games to the system's own Steam.
+  local proton
+  proton=$(fetch proton)
+  tar -xzf "$proton" -C "$WORK/wine/dlls" --strip-components 1 "Proton-${proton##*-}/lsteamclient"
+  for p in "$engine"/patches/steam/*.patch; do patch -s -p1 -d "$WORK/wine/dlls" < "$p"; done
   touch "$WORK/wine/.patched"
 }
 

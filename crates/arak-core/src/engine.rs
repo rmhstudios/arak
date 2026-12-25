@@ -316,6 +316,12 @@ impl Engine {
         Some(self.frameworks().join("libhbaudiobuf.dylib")).filter(|p| p.exists())
     }
 
+    /// The folder with what games find in the place of Steam when they use the
+    /// Mac's. Only Arak's own engine has it, from version 3 on.
+    pub fn steam_bridge(&self) -> Option<PathBuf> {
+        Some(self.root.join("engine/lib/arak")).filter(|p| p.join("steam.exe").exists())
+    }
+
     pub fn x87_sidecar(&self) -> Option<PathBuf> {
         Some(self.root.join("x87sidecar/x87sidecar")).filter(|p| p.exists())
     }

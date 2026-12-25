@@ -16,7 +16,7 @@ D3DMETAL = "atidxx64 d3d10 d3d11 d3d12 dxgi nvapi64 nvngx nvngx-on-metalfx".spli
 steam = {"steamwebhelper.exe": {"CommandLineAppend": "--in-process-gpu"}}
 
 
-def component(name, kind, licence, path):
+def component(name, kind, licence, path, subpath=None):
     file = f"arak-{name}-{version}.tar.xz"
     data = open(os.path.join(folder, file), "rb").read()
     return {
@@ -25,7 +25,7 @@ def component(name, kind, licence, path):
         "sha256": hashlib.sha256(data).hexdigest(),
         "size": len(data),
         "license": licence,
-        "extract": {"into": path, "subpath": path},
+        "extract": {"into": path, "subpath": subpath or path},
     }
 
 
@@ -50,6 +50,9 @@ json.dump(
             ),
             "renderers": component(
                 "renderers", "renderer", "LGPL-2.1-or-later, Zlib", "renderers"
+            ),
+            "bridge": component(
+                "bridge", "bridge", "Steamworks SDK, LGPL-2.1-or-later", "engine", "bridge"
             ),
             # Apple lets nobody pass it on for money, and we do not pass it on at
             # all: the app gets it from there once its user accepts the licence.

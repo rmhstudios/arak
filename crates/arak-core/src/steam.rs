@@ -4,6 +4,7 @@
 //! Playing goes through Valve's own Windows client in the bottle, which most
 //! games check for. It keeps its own sign-in, separate from Arak's.
 
+pub mod mac;
 mod product;
 pub mod workshop;
 

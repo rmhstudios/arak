@@ -18,6 +18,7 @@ use crate::pe;
 use crate::recipe;
 use crate::renderer::{APPLE_LICENCE, Availability, Renderer};
 use crate::settings::Settings;
+use crate::steam::mac::MacSteam;
 use crate::steam::workshop::Mod;
 use crate::steam::{self, Steam};
 use crate::system;
@@ -871,7 +872,11 @@ impl Core {
         {
             runner.apply(recipe, &self.http, task).await?;
         }
-        let through_steam = game.source == Source::Steam && !own.without_steam;
+        let uses_steam = game.source == Source::Steam && !own.without_steam;
+        let mac_steam = (uses_steam && self.settings().mac_steam)
+            .then(MacSteam::find)
+            .transpose()?;
+        let through_steam = uses_steam && mac_steam.is_none();
         if through_steam {
             self.prepare_steam(&mut runner, task).await?;
         }
@@ -929,7 +934,16 @@ impl Core {
                 .context("could not find the game's program")?;
             ensure!(file.exists(), "{} is not there any more", file.display());
             let mut c = vec![file.to_string_lossy().into_owned()];
-            if let Some(id) = game.steam_id {
+            if let (Some(steam), Some(id)) = (&mac_steam, game.steam_id) {
+                // Two clients in one bottle would answer the same questions.
+                self.quit_idle_steam(&runner, task).await?;
+                let bridge = steam::mac::prepare(&runner.bottle, &runner.engine)?;
+                c = vec![
+                    bridge.to_string_lossy().into_owned(),
+                    runner.bottle.windows_path(file),
+                ];
+                environment.extend(steam.environment(id));
+            } else if let Some(id) = game.steam_id {
                 // Keeps games that ask for Steam from starting it themselves.
                 environment.insert("SteamAppId".into(), id.to_string());
                 environment.insert("SteamGameId".into(), id.to_string());
@@ -973,6 +987,17 @@ impl Core {
                     .and_then(|p| p.parent().map(Path::to_owned))
             },
             label: game.title.clone(),
+        };
+        let steam_is_ours = match &mac_steam {
+            Some(steam) => {
+                // One that Arak left open is still its own to close.
+                let ours = steam.start().await? || self.opened_steam().exists();
+                if ours {
+                    std::fs::write(self.opened_steam(), "")?;
+                }
+                ours
+            }
+            None => false,
         };
         let begun = Instant::now();
         let mut running = runner.spawn(&launch).await?;
@@ -1021,6 +1046,12 @@ impl Core {
                 }
                 continue;
             }
+            if let (Some(steam), Some(outcome)) = (&mac_steam, &exited)
+                && outcome.status == steam::mac::NOT_SIGNED_IN
+            {
+                steam.show();
+                bail!("sign in to Steam on this Mac, then play again");
+            }
             if !through_steam && let Some(outcome) = &exited {
                 session.failed = outcome.crashed_early();
                 break;
@@ -1030,6 +1061,10 @@ impl Core {
                 task.log("The game has not shown up. Look at Steam's window for a question");
                 break;
             }
+        }
+        if steam_is_ours {
+            task.set_phase("Closing Steam");
+            self.quit_mac_steam().await;
         }
         if let Some(seen) = seen {
             session.seconds = seen.elapsed().as_secs();
@@ -1256,8 +1291,22 @@ impl Core {
             .is_ok_and(|f| f.try_lock().is_err())
     }
 
-    /// Whether anything still runs in a bottle, Wine's own programs included.
+    /// There while the Mac's Steam runs because Arak opened it.
+    fn opened_steam(&self) -> PathBuf {
+        self.paths.home.join("opened-steam")
+    }
+
+    async fn quit_mac_steam(&self) {
+        steam::mac::quit().await;
+        let _ = std::fs::remove_file(self.opened_steam());
+    }
+
+    /// Whether anything still runs in a bottle, Wine's own programs included,
+    /// or the Mac's Steam because of one.
     pub fn has_leftovers(&self) -> bool {
+        if self.opened_steam().exists() {
+            return true;
+        }
         let bottles = Bottle::list(&self.paths);
         let mut all = bottles.iter().map(|b| Processes::scan(&b.prefix()));
         all.any(|p| p.is_running())
@@ -1296,6 +1345,9 @@ impl Core {
                 runner.stop().await?;
             }
             if !busy {
+                if self.opened_steam().exists() {
+                    self.quit_mac_steam().await;
+                }
                 return Ok(());
             }
             tokio::time::sleep(pause).await;

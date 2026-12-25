@@ -44,3 +44,4 @@ and in the files.
 | 1001 | Waking a thread that waits for several objects took a detour through the wineserver. | Everything | Arak |
 | 1002 | Steam sometimes hung at "Update complete, launching Steam..." because network I/O ended after its memory was freed. | Steam | Arak |
 | 1003 | A key press or a mouse movement took several refreshes to show. | Everything | Arak |
+| 1004 | Lets Windows games use the Mac's own Steam, when Arak asks for it. | Every Steam game | Valve (Proton), ported by Daniel Risto |

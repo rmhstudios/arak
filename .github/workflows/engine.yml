@@ -63,6 +63,11 @@ jobs:
           restore-keys: engine-windows-
       - run: engine/sync/wine/check.sh
       - run: rustup target add x86_64-pc-windows-gnu
+      - working-directory: engine/steam
+        run: |
+          cargo fmt --check
+          cargo test --locked
+          cargo clippy --locked --target x86_64-pc-windows-gnu -- -D warnings
       - run: PATH=/usr/lib/ccache:$PATH engine/windows.sh
       - run: tar -cf windows.tar -C "$WORK/out" engine dxmt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -245,6 +250,22 @@ jobs:
             arak run "$PWD/tests/late-io-$arch.exe" | tee late.txt
             grep -q 'late results are fine' late.txt
           done
+      # A library with known answers takes Steam's place.
+      - name: The bridge to the Mac's Steam
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          mkdir -p stand-in
+          clang -arch x86_64 -O2 -dynamiclib tests/native.c -o stand-in/steamclient.dylib
+          parts=$(ls -d "$ARAK_HOME"/engines/x64-arak-*/engine/lib/arak)
+          cp "$parts"/steamclient*.dll tests/
+          export ARAK_MAC_STEAM=1 STEAM_COMPAT_CLIENT_INSTALL_PATH=$PWD/stand-in SteamAppId=620 SteamGameId=620
+          here="Z:${PWD//\//\\}\\tests"
+          for a in i686: x86_64:64; do
+            arak run "$parts/steam.exe" "$here\\steam-${a%:*}.exe" "$here\\steamclient${a#*:}.dll" steam | tee bridge.txt
+            grep -q 'and no more' bridge.txt
+            if grep FAILED bridge.txt; then exit 1; fi
+          done
       - name: The other engine
         if: ${{ !cancelled() }}
         run: |
@@ -304,7 +325,7 @@ jobs:
     name: Play a game on it
     needs: pack
     runs-on: macos-latest
-    timeout-minutes: 100
+    timeout-minutes: 150
     # One account can play in one place at a time.
     concurrency:
       group: steam-play
@@ -320,6 +341,10 @@ jobs:
         with:
           name: ${{ needs.pack.outputs.name }}
           path: engine-dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: tests-windows
+          path: tests
       - run: |
           rustup toolchain install
           cargo build --locked -p arak
@@ -340,6 +365,15 @@ jobs:
           STEAM_PASSWORD: ${{ secrets.STEAM_PASSWORD }}
           STEAM_SHARED_SECRET: ${{ secrets.STEAM_SHARED_SECRET }}
         run: .github/play/play.sh
+      - name: Play it with the Mac's Steam
+        if: ${{ !cancelled() && env.HAS_STEAM == 'true' }}
+        timeout-minutes: 45
+        env:
+          PRIVATE: ${{ github.workspace }}/play/private
+          STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
+          STEAM_PASSWORD: ${{ secrets.STEAM_PASSWORD }}
+          STEAM_SHARED_SECRET: ${{ secrets.STEAM_SHARED_SECRET }}
+        run: .github/play/mac-steam.sh "$PWD/tests"
       # It can name the account, and anyone can download this.
       - name: Encrypt what it saw
         if: ${{ !cancelled() && env.HAS_STEAM == 'true' }}

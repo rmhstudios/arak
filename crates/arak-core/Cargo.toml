@@ -37,6 +37,9 @@ stearmh-library = { path = "../../vendor/stearmh-library" }
 stearmh-steam = { path = "../../vendor/stearmh-steam" }
 stearmh-vdf = { path = "../../vendor/stearmh-vdf" }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "NSRunningApplication"] }
+
 [dev-dependencies]
 hmac = "0.13.0"
 tempfile = "3.27.0"
