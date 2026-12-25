@@ -3,7 +3,7 @@
 The engine is Wine, under the GNU Lesser General Public License 2.1 or later.
 The sources of each release are the downloads pinned in `inputs.json` and the
 changes in `patches`, both in the folder `engine` of
-<https://github.com/rmhstudios/arak> at the release's tag.
+<https://github.com/rmhstudios/arak> at the commit that the release names.
 
 | Part | Licence |
 |---|---|
