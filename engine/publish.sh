@@ -30,7 +30,7 @@ for name, part in json.load(open(manifest))["components"].items():
         data = open(os.path.join(dist, os.path.basename(part["url"])), "rb").read()
         assert hashlib.sha256(data).hexdigest() == part["sha256"], name
         ours += 1
-assert ours == 3, ours
+assert ours >= 3, ours
 PY
   # The licences ask for the sources to be where the build is.
   sources=()

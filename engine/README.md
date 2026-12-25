@@ -60,6 +60,7 @@ functions of `steamclient.dll` to lsteamclient, the bridge Valve wrote for
 Proton. Its other half loads the library that Steam brings for Mac games.
 [`steam`](steam) is what else games look for: a running `steam.exe`, its window
 and its registry entries. It also waits until Steam has someone signed in.
+All of it is packed as `arak-bridge`, which an engine works without.
 
 [`checks/steam`](checks/steam) has a library with known answers to try this
 without Steam, and a program that asks a real one.
