@@ -48,6 +48,20 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         }
                     },
                 );
+                let engine = app
+                    .backend
+                    .core
+                    .default_engine_of(&app.backend.state().engines);
+                if engine.is_some_and(|e| e.steam_bridge().is_some()) {
+                    widgets::rule(ui);
+                    let mut on = settings.mac_steam;
+                    let about = "Games use it instead. It opens hidden and closes with the game.";
+                    widgets::setting(ui, "Steam for Mac", about, |ui| {
+                        if widgets::toggle(ui, &mut on, "Steam for Mac").changed() {
+                            app.backend.core.update_settings(|s| s.mac_steam = on);
+                        }
+                    });
+                }
             }
             None => steam(app, ui),
         });

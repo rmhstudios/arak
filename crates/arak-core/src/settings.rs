@@ -47,6 +47,8 @@ pub struct Settings {
     pub engine: String,
     pub accepted_licences: BTreeSet<String>,
     pub steam_account: Option<String>,
+    /// Windows games use the Mac's Steam in place of the Windows client.
+    pub mac_steam: bool,
     pub epic_account: Option<String>,
     pub check_updates: bool,
     pub list_view: bool,
@@ -63,6 +65,7 @@ impl Default for Settings {
             engine: String::new(),
             accepted_licences: BTreeSet::new(),
             steam_account: None,
+            mac_steam: false,
             epic_account: None,
             check_updates: true,
             list_view: false,

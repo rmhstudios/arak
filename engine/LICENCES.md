@@ -19,6 +19,7 @@ changes in `patches`, both in the folder `engine` of
 | dav1d, FLAC, Ogg, Opus, ORC, PCRE2, Theora, libvpx, Vorbis | BSD-2-Clause or BSD-3-Clause |
 | libffi | MIT |
 | zlib, bzip2 | Zlib, bzip2 |
+| lsteamclient, from Valve's Proton | Steamworks SDK licence, see `lsteamclient` there |
 | Wine Mono | MIT and others |
 | Wine Gecko | MPL-2.0 |
 

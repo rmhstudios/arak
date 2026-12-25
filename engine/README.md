@@ -51,3 +51,15 @@ GitHub's virtual Macs at 60 Hz, the median was:
 
 Mouse movements still get merged on the way: of 1,000 in two seconds, programs
 saw about 260 to 300.
+
+## The Mac's own Steam
+
+Windows games can use the Steam that is installed on the Mac in place of the
+Windows client. Nothing about it is changed. In a game, patch 1004 leads the
+functions of `steamclient.dll` to lsteamclient, the bridge Valve wrote for
+Proton. Its other half loads the library that Steam brings for Mac games.
+[`steam`](steam) is what else games look for: a running `steam.exe`, its window
+and its registry entries. It also waits until Steam has someone signed in.
+
+[`checks/steam`](checks/steam) has a library with known answers to try this
+without Steam, and a program that asks a real one.

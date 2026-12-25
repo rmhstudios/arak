@@ -21,6 +21,15 @@ tar -xJf "$(fetch mono)" -C "$share/mono"
 tar -xJf "$(fetch gecko-x86)" -C "$share/gecko"
 tar -xJf "$(fetch gecko-x86_64)" -C "$share/gecko"
 
+# What games find in the place of Steam when they use the Mac's.
+(cd "$engine/steam" && cargo build --release --locked --target x86_64-pc-windows-gnu \
+  --target-dir "$WORK/steam")
+mkdir -p "$WORK/out/engine/lib/arak"
+cp "$WORK/steam/x86_64-pc-windows-gnu/release/steam.exe" "$WORK/out/engine/lib/arak/"
+client() { "$1-w64-mingw32-gcc" -O2 -Wall -shared -nostdlib -s -Wl,-e,"$2" "$engine/steam/client.c" -o "$WORK/out/engine/lib/arak/$3"; }
+client i686 _start steamclient.dll
+client x86_64 start steamclient64.dll
+
 # The part of DXMT that we change. `out/dxmt` goes over its release.
 mkdir -p "$WORK/dxmt" "$WORK/dxmt-release"
 tar -xzf "$(fetch dxmt-source)" -C "$WORK/dxmt" --strip-components 1
@@ -43,5 +52,10 @@ cp "$WORK/bench/x86_64-pc-windows-gnu/release/arak-bench.exe" "$tests/"
 for arch in i686 x86_64; do
   $arch-w64-mingw32-gcc -O2 -Wall "$engine/checks/late-io.c" -o "$tests/late-io-$arch.exe" -lws2_32
 done
+for arch in i686 x86_64; do
+  $arch-w64-mingw32-gcc -O2 -Wall "$engine/checks/steam/game.c" -o "$tests/steam-$arch.exe" -ladvapi32
+done
+x86_64-w64-mingw32-gcc -O2 -Wall "$engine/checks/steam/real.c" -o "$tests/real.exe" -ladvapi32
+cp "$engine/checks/steam/native.c" "$tests/"
 x86_64-w64-mingw32-gcc -O2 -Wall "$engine/checks/delay.c" -o "$tests/delay.exe" \
   -ld3d11 -ldxgi -lopengl32 -lgdi32
