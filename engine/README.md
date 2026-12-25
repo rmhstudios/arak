@@ -41,4 +41,13 @@ Copy `x64-arak-VERSION.json` from the workflow's `engine-…` artifact to
 
 [`sync`](sync) is the part written in Rust: how threads wait for each other.
 [`bench`](bench) is the Windows program that times it. [`checks/delay.sh`](checks/delay.sh)
-measures how long a key press takes to change the screen.
+measures how long a key press takes to change the screen. With engine 2, on
+GitHub's virtual Macs at 60 Hz, the median was:
+
+| | Engine 2 | `ARAK_LOW_LATENCY=0` | Arak's first engine | The Mac itself |
+|---|---|---|---|---|
+| Direct3D 11 | 75 ms | 125 ms | 125 ms | 46 ms |
+| OpenGL, drawn in software | 53 ms | 62 ms | 57 ms | 46 ms |
+
+Mouse movements still get merged on the way: of 1,000 in two seconds, programs
+saw about 260 to 300.

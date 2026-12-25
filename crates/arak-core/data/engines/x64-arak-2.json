@@ -1,6 +1,6 @@
 {
-  "id": "x64-arak-1",
-  "displayName": "Arak 1 (Wine 11.0)",
+  "id": "x64-arak-2",
+  "displayName": "Arak 2 (Wine 11.0)",
   "arch": "x86_64",
   "minMacOS": "14.0",
   "requires": [
@@ -27,9 +27,9 @@
   "components": {
     "wine": {
       "kind": "engine",
-      "url": "https://github.com/rmhstudios/arak/releases/download/engine-1/arak-engine-1.tar.xz",
-      "sha256": "3bfd55272b0a65e43225367c8cca236839498f9c63f770a61990b0f78cab15a1",
-      "size": 185828732,
+      "url": "https://github.com/rmhstudios/arak/releases/download/engine-2/arak-engine-2.tar.xz",
+      "sha256": "0f65b7ef836ee165ea8ae0e5360c94f783fa7240cfa22721c6f0ff8f3133a260",
+      "size": 185825852,
       "license": "LGPL-2.1-or-later",
       "extract": {
         "into": "engine",
@@ -38,9 +38,9 @@
     },
     "frameworks": {
       "kind": "frameworks",
-      "url": "https://github.com/rmhstudios/arak/releases/download/engine-1/arak-frameworks-1.tar.xz",
-      "sha256": "eb1d3fb42cf1e878834ed4a70a6c1f2ef8c2cd935241940d1573b78da43ed519",
-      "size": 17754460,
+      "url": "https://github.com/rmhstudios/arak/releases/download/engine-2/arak-frameworks-2.tar.xz",
+      "sha256": "a2c82079e05dc406027b90961f38756d8120ea9d62e51b2d89060d39e470bb15",
+      "size": 17757712,
       "license": "LGPL-2.1-or-later and others",
       "extract": {
         "into": "frameworks",
@@ -49,9 +49,9 @@
     },
     "renderers": {
       "kind": "renderer",
-      "url": "https://github.com/rmhstudios/arak/releases/download/engine-1/arak-renderers-1.tar.xz",
-      "sha256": "5ea905e6474f73cd6860f76546297c121f99dd5ec888dcffe4241537832c2469",
-      "size": 13830912,
+      "url": "https://github.com/rmhstudios/arak/releases/download/engine-2/arak-renderers-2.tar.xz",
+      "sha256": "3800f7801416c7c7284b8e74bc7d5cc6574b77d7a54bb0ce55de383d764488b3",
+      "size": 13662748,
       "license": "LGPL-2.1-or-later, Zlib",
       "extract": {
         "into": "renderers",

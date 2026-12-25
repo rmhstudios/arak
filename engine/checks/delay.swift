@@ -88,6 +88,7 @@ func delay(times: Int) async throws {
         }
         CGEvent(keyboardEventSource: nil, virtualKey: 3, keyDown: false)?.post(tap: .cghidEventTap)
         if let change { took.append(milliseconds(change - pressed)) } else { missed += 1 }
+        if missed > 5 && took.isEmpty { break }
     }
     // A mouse that reports 500 times a second, for two seconds.
     for i in 0..<1000 {

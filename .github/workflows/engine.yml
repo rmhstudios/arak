@@ -3,7 +3,8 @@ name: Engine
 # Builds Arak's own engine from source. The Windows half needs no Mac.
 on:
   pull_request:
-    paths: [engine/**, .github/workflows/engine.yml]
+    # delay.yml has the last one, and an engine it need not build.
+    paths: [engine/**, .github/workflows/engine.yml, '!engine/checks/delay.*']
   workflow_dispatch:
 
 concurrency:
@@ -16,6 +17,8 @@ permissions:
 env:
   CCACHE_COMPILERCHECK: content
   CCACHE_MAXSIZE: 1500M
+  # Ubuntu's servers sometimes stop in the middle of a file.
+  APT: -o Acquire::Retries=5 -o Acquire::http::Timeout=20
 
 jobs:
   sync:
@@ -49,8 +52,8 @@ jobs:
           persist-credentials: false
       - timeout-minutes: 10
         run: |
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y --no-install-recommends \
+          sudo apt-get $APT update
+          sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get $APT install -y --no-install-recommends \
             bison ccache flex gettext libfreetype-dev gcc-mingw-w64-i686-win32 gcc-mingw-w64-x86-64-win32 \
             g++-mingw-w64-i686-posix g++-mingw-w64-x86-64-posix
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
@@ -90,7 +93,7 @@ jobs:
           key: engine-gstreamer-${{ hashFiles('engine/gstreamer.py', 'engine/inputs.json') }}
       - if: ${{ steps.cache.outputs.cache-hit != 'true' }}
         run: |
-          sudo apt-get update && sudo apt-get install -y libarchive-tools
+          sudo apt-get $APT update && sudo apt-get $APT install -y libarchive-tools
           . engine/common.sh
           mkdir -p "$WORK/gstreamer/lib" "$WORK/gstreamer/include"
           engine/gstreamer.py "$(fetch gstreamer)" "$(fetch gstreamer-devel)" \
