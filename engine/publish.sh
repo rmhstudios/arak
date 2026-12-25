@@ -40,11 +40,17 @@ PY
     cp "$file" "$source"
     sources+=("$source")
   done
+  bridge=
+  if compgen -G "$dist/arak-bridge-*" > /dev/null; then
+    bridge="
+
+\`arak-bridge\` lets games use the Mac's own Steam. It contains Valve's lsteamclient from [Proton](https://github.com/ValveSoftware/Proton/tree/proton_10.0/lsteamclient), which is under the Steamworks SDK licence and not a free one; the licence is in the archive. The engine works without this part."
+  fi
   # Not at the commit it was built from: GitHub refuses a workflow a release
   # there once the files in .github/workflows have changed since.
   gh release create "engine-$version" --target "$GITHUB_SHA" --latest=false \
     --title "Engine $version" --notes "What Arak runs games on. The app installs it by itself.
 
-Wine 11.0 built from source: the \`source-\` files here, with the changes in [\`engine\`](https://github.com/$GH_REPO/tree/$commit/engine)." \
+Wine 11.0 built from source: the \`source-\` files here, with the changes in [\`engine\`](https://github.com/$GH_REPO/tree/$commit/engine).$bridge" \
     "$dist"/arak-*.tar.xz "$dist"/x64-arak-*.json "${sources[@]}"
 done
